@@ -11,7 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: local-${{ github.ref }}
+  # A delayed draft event must not cancel a ready-for-review run.
+  group: local-${{ github.ref }}-${{ github.event.pull_request.draft }}
   cancel-in-progress: true
 
 jobs:

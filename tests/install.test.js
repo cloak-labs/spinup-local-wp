@@ -19,7 +19,13 @@ test(
     t.after(async () => {
       if (fs.existsSync(path.join(root, "cloakwp.local.json"))) {
         const local = await createLocal({ root });
-        await local.run("down", ["--volumes", "--timeout", "2"]);
+        await local.run("down", [
+          "--volumes",
+          "--rmi",
+          "local",
+          "--timeout",
+          "2",
+        ]);
       }
       fs.rmSync(parent, { recursive: true, force: true });
     });

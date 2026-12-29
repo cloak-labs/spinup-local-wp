@@ -376,7 +376,7 @@ test("create provisions a fresh private setup and never overwrites a project", a
 });
 
 test("doctor distinguishes its running services from a conflicting host port", async (t) => {
-  const root = folder(t);
+  const root = path.join(folder(t), "site");
   write(root, "public/wp/wp-settings.php");
   const server = require("node:net").createServer();
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -440,3 +440,25 @@ test("host commands can run with no Docker installation and validate every step 
   await assert.rejects(local.run("partial"), /Invalid step/);
   assert.deepEqual(fs.readdirSync(root), []);
 });
+
+test(
+  "doctor flags private Linux mounts without changing their permissions",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const root = folder(t);
+    write(root, "public/wp/wp-settings.php");
+    const local = await createLocal({
+      root,
+      platform: "linux",
+      env: {},
+      config: { features: { mail: false } },
+      runner: () => 0,
+    });
+    const checks = await local.doctor();
+    assert.equal(
+      checks.find((item) => item.name === "Bind permissions").status,
+      "warning",
+    );
+    assert.equal(fs.statSync(root).mode & 0o777, 0o700);
+  },
+);

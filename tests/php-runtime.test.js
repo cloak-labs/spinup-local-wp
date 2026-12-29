@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
 const {
   copyFileSync,
   mkdirSync,
@@ -13,7 +13,6 @@ const { test } = require("node:test");
 const { setTimeout: sleep } = require("node:timers/promises");
 
 const { createServer } = require("node:net");
-const { spawnSync } = require("node:child_process");
 const { createLocal } = require("..");
 const image = process.env.SPINUP_TEST_IMAGE;
 const docker =
@@ -31,14 +30,17 @@ async function port() {
 }
 
 async function stack(t, linux = false, overrides = {}) {
-  const root = mkdtempSync(path.join(tmpdir(), "spinup-"));
+  // mkdtemp creates a private directory (0700). Linux bind mounts preserve
+  // that mode, so give nginx and PHP a traversable project below it.
+  const parent = mkdtempSync(path.join(tmpdir(), "spinup-"));
+  const root = path.join(parent, "site");
   let started = false;
   t.after(async () => {
     try {
       if (started)
         await local.run("dc", ["down", "--volumes", "--timeout", "2"]);
     } finally {
-      rmSync(root, { recursive: true, force: true });
+      rmSync(parent, { recursive: true, force: true });
     }
   });
   const web = path.join(root, overrides.documentRoot ?? "public");
@@ -49,7 +51,7 @@ async function stack(t, linux = false, overrides = {}) {
   writeFileSync(path.join(web, ".env"), "private");
   writeFileSync(path.join(web, "auth.json"), "private");
   const config = {
-    name: path.basename(root).toLowerCase(),
+    name: path.basename(parent).toLowerCase(),
     packages: ".",
     crosswind: ".",
     multisite: true,
@@ -242,6 +244,7 @@ test(
     );
     const host = await compose("port", "nginx", "80");
     const response = await fetch("http://" + host + "/?XDEBUG_SESSION=editor");
+    assert.equal(response.status, 200);
     assert.deepEqual((await response.json()).modes, []);
   },
 );
