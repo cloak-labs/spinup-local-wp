@@ -1,18 +1,5 @@
-# Note: Use docker-compose up -d --force-recreate --build when Dockerfile has changed.
-# ========================================================
-
-# --------------------------------------------
-# Build mhsendmail from source (works on arm64 + amd64)
-# --------------------------------------------
-FROM golang:1.22-bookworm AS mhsendmail-builder
-
-RUN set -eux; \
-    go install github.com/mailhog/mhsendmail@latest
-
-# --------------------------------------------
-# PHP-FPM image for WordPress (PHP 8.4)
-# --------------------------------------------
-FROM php:8.4-fpm-bookworm
+ARG PHP_VERSION=8.4
+FROM php:${PHP_VERSION}-fpm-bookworm
 
 # Install OS deps (runtime + build)
 RUN set -eux; \
@@ -21,7 +8,7 @@ RUN set -eux; \
         ghostscript \
         ca-certificates \
         curl \
-        sudo \
+        git unzip \
         less \
         mariadb-client \
         \
@@ -43,11 +30,11 @@ RUN set -eux; \
     echo 'precedence ::ffff:0:0/96  100' >> /etc/gai.conf
 
 # Entry-point wrapper: resolve host.docker.internal to IPv4 (gethostbyname) and feed Xdebug a numeric client_host via XDEBUG_CONFIG.
-COPY docker-entrypoint.sh /usr/local/bin/spinup-local-wp-entrypoint
+COPY docker-entrypoint.sh /usr/local/bin/cloakwp-local-entrypoint
 RUN set -eux; \
-    chmod +x /usr/local/bin/spinup-local-wp-entrypoint
+    chmod +x /usr/local/bin/cloakwp-local-entrypoint
 
-ENTRYPOINT ["spinup-local-wp-entrypoint"]
+ENTRYPOINT ["cloakwp-local-entrypoint"]
 CMD ["php-fpm"]
 
 # Install PHP extensions required for WordPress
@@ -105,9 +92,9 @@ RUN set -eux; \
     mkdir -p /var/www/.wp-cli/cache; \
     chown -R www-data:www-data /var/www/.wp-cli
 
-# Forward email to Mailhog using mhsendmail (built for the current platform)
-COPY --from=mhsendmail-builder /go/bin/mhsendmail /usr/local/bin/mhsendmail
-RUN set -eux; \
-    chmod +x /usr/local/bin/mhsendmail; \
-    echo 'sendmail_path="/usr/local/bin/mhsendmail --smtp-addr=mailhog:1025 --from=no-reply@gbp.lo"' > /usr/local/etc/php/conf.d/mailhog.ini
-        
+# Keep the Composer platform identical to the PHP workers.
+COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
+
+# The Mailpit binary also provides a sendmail-compatible SMTP client.
+COPY --from=axllent/mailpit:v1.35.1 /mailpit /usr/local/bin/mailpit
+RUN echo 'sendmail_path="/usr/local/bin/mailpit sendmail -S mailhog:1025 -t -i"' > /usr/local/etc/php/conf.d/mailpit.ini

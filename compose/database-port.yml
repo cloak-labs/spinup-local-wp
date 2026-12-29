@@ -1,0 +1,4 @@
+services:
+  mysql:
+    ports:
+      - "${CLOAKWP_BIND}:${MYSQL_HOST_PORT}:3306"

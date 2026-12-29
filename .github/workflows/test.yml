@@ -1,0 +1,45 @@
+name: CloakWP Local
+
+on:
+  pull_request:
+    branches: [dev, main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: local-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        node: [20, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm install --no-package-lock --ignore-scripts
+      - run: npm run format:check
+      - run: docker compose version
+      - if: matrix.node == 20
+        run: npm test
+      - if: matrix.node == 24
+        run: |
+          docker build -t cloakwp-local-test .
+          SPINUP_TEST_IMAGE=cloakwp-local-test CLOAKWP_TEST_INSTALL=1 npm test
+      - name: Check both installed commands
+        run: |
+          archive="$PWD/$(npm pack --silent)"
+          cd "$(mktemp -d)"
+          npm install --ignore-scripts "$archive"
+          node_modules/.bin/cloakwp-local --version
+          node_modules/.bin/spinup-local-wp dc config --quiet
