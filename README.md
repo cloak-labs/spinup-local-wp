@@ -66,17 +66,39 @@ npm run dev
 - access PhpMyAdmin from http://127.0.0.1:8082/
 - access MailHog from http://0.0.0.0:8025/
 
-### Speed up one local admin on a subdirectory network
+## Local PHP and debugging
 
-Xdebug adds work to each PHP request even when no debugger connects. To run one site's admin without that cost, add its slug to your WordPress project's `.env.local` and run `npm run dev` again.
+Spinup runs ordinary requests through `wordpress` on every site. It starts three PHP-FPM workers, keeps two to four idle and can grow to 50 under load. OPcache checks for file changes. PHP skips the full optimization pass on startup and limits JIT compilation to frequently used code.
 
-```dotenv
-SPINUP_FAST_ADMIN=example-site
+Nginx sends requests with an Xdebug trigger to `wordpress-debug`. This service shares the project files and database, turns off JIT and starts workers on demand. It releases idle workers after ten seconds. The PHP-FPM master and some shared memory stay resident.
+
+### Start a debugging session
+
+1. Start your IDE's PHP debug listener on port 9003. Map `/var/www/html` to your local WordPress directory.
+2. Use a browser debugging extension or add `?XDEBUG_SESSION_START=editor` to a URL. Xdebug sets a session cookie so subsequent requests, including editor AJAX calls, reach the debugger.
+3. To stop debugging, turn off the extension or visit the same site with `?XDEBUG_SESSION_STOP=1`.
+
+Nginx checks the query string and cookies for `XDEBUG_SESSION`, session start and stop commands, `XDEBUG_TRIGGER` and `XDEBUG_PROFILE`. For POST requests, send the trigger in a cookie or the URL. A trigger only in the request body stays on the regular pool. The shared `XDEBUG_TRIGGER` can also start profiling. Use the session cookie for step debugging alone.
+
+For a one-off WP-CLI command, run this from your WordPress project with your IDE listening.
+
+```sh
+npx spinup-local-wp dc exec -e XDEBUG_MODE=debug -e XDEBUG_SESSION=1 wordpress-debug wp --allow-root option get home
 ```
 
-Spinup starts a second PHP-FPM service for `/example-site/wp-admin/`, including admin AJAX. It uses the same code, database and OPcache file checks. It skips PHP’s full optimization pass and limits how much code the JIT compiler processes during startup. Requests with an `XDEBUG_` query parameter or cookie still use the regular service. So do WP-CLI, the public site, the REST API and other sites. Nginx can fall back to regular PHP if the extra worker is unreachable.
+### Upgrade an existing stack
 
-This option takes one lowercase slug and uses additional memory for the second pool. Nginx cannot see debugger triggers sent only in a POST body. To debug those requests or stop the extra service, remove the setting and run `npx spinup-local-wp dc up -d --remove-orphans` from the WordPress project.
+Remove `SPINUP_FAST_ADMIN` if you used the earlier single-site preview. Run `npx spinup-local-wp dc up -d --remove-orphans` to start the debugger service and retire the old pool. Reload PHP after updating a running stack so it reads the new mounted settings.
+
+```sh
+npx spinup-local-wp dc kill -s USR2 wordpress wordpress-debug
+```
+
+The USR2 signal gracefully reloads PHP-FPM while existing WP-CLI processes continue running.
+
+### Check the runtime
+
+`npm test` checks the Docker Compose configuration. Set `SPINUP_TEST_IMAGE` to a locally built Spinup PHP image to also run an isolated nginx routing test. The test uses a temporary PHP fixture and leaves the site's database and debugger alone.
 
 ## Common Issues
 

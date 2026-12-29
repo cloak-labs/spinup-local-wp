@@ -1,4 +1,6 @@
 services:
   wordpress:
-    extra_hosts:
+    extra_hosts: &host-gateway
       - "host.docker.internal:host-gateway"
+  wordpress-debug:
+    extra_hosts: *host-gateway
