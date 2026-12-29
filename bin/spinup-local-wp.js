@@ -15,6 +15,18 @@ if (process.platform === "linux") {
   dockerComposePaths.push(path.join(__dirname, "../docker-compose.linux.yml"));
 }
 
+// The site path is interpolated literally into an nginx map pattern.
+const adminSite = process.env.SPINUP_FAST_ADMIN;
+if (adminSite) {
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(adminSite)) {
+    console.error("SPINUP_FAST_ADMIN must be a single lowercase site slug.");
+    process.exit(1);
+  }
+  dockerComposePaths.push(
+    path.join(__dirname, "../docker-compose.fast-admin.yml"),
+  );
+}
+
 const envVariables = {
   APP_NAME: process.env.APP_NAME || "new-website",
   LOCAL_DOMAIN: process.env.LOCAL_DOMAIN || "localhost",

@@ -11,6 +11,7 @@ services:
       - "${VOLUME_LOCAL_PACKAGES_PATH}:/var/www/local-packages:rw,cached"
     environment:
       - "NGINX_ENVSUBST_TEMPLATE_SUFFIX=.conf"
+      - "PHP_BACKEND=wordpress:9000"
       - "DOMAIN=${LOCAL_DOMAIN}"
       - "MULTISITE=${MULTISITE:-0}"
     depends_on:

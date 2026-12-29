@@ -1,0 +1,22 @@
+services:
+  wordpress-fast:
+    extends:
+      file: docker-compose.yml
+      service: wordpress
+    container_name: ${APP_NAME}-wordpress-fast
+    volumes:
+      - ./config/fast-admin.ini:/usr/local/etc/php/conf.d/zz-fast-admin.ini:ro
+      - ./config/fpm/fast-admin.conf:/usr/local/etc/php-fpm.d/zzz-fast-admin.conf:ro
+    environment:
+      XDEBUG_MODE: "off"
+
+  nginx:
+    depends_on:
+      - wordpress-fast
+    environment:
+      NGINX_ENVSUBST_TEMPLATE_DIR: /etc/nginx/admin-templates
+      PHP_BACKEND: "$$php_backend"
+      SPINUP_FAST_ADMIN: "${SPINUP_FAST_ADMIN}"
+    volumes:
+      - "./nginx/default.conf.conf:/etc/nginx/admin-templates/default.conf.conf:ro"
+      - "./config/fast-admin.conf.conf:/etc/nginx/admin-templates/fast-admin.conf.conf:ro"

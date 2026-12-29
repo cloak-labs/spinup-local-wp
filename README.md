@@ -66,6 +66,18 @@ npm run dev
 - access PhpMyAdmin from http://127.0.0.1:8082/
 - access MailHog from http://0.0.0.0:8025/
 
+### Speed up one local admin on a subdirectory network
+
+Xdebug adds work to each PHP request even when no debugger connects. To run one site's admin without that cost, add its slug to your WordPress project's `.env.local` and run `npm run dev` again.
+
+```dotenv
+SPINUP_FAST_ADMIN=example-site
+```
+
+Spinup starts a second PHP-FPM service for `/example-site/wp-admin/`, including admin AJAX. It uses the same code, database and OPcache file checks. It skips PHP’s full optimization pass and limits how much code the JIT compiler processes during startup. Requests with an `XDEBUG_` query parameter or cookie still use the regular service. So do WP-CLI, the public site, the REST API and other sites. Nginx can fall back to regular PHP if the extra worker is unreachable.
+
+This option takes one lowercase slug and uses additional memory for the second pool. Nginx cannot see debugger triggers sent only in a POST body. To debug those requests or stop the extra service, remove the setting and run `npx spinup-local-wp dc up -d --remove-orphans` from the WordPress project.
+
 ## Common Issues
 
 ### 1. Can't upload images
