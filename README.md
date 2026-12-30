@@ -4,14 +4,14 @@ Run a real WordPress checkout with Docker Compose. Keep your files on the host, 
 
 The new package is `@cloakwp/local`. It includes the `cloakwp-local` and `spinup-local-wp` commands. The original `@cloakwp/spinup-local-wp` remains available for existing projects. **Upgrading a running project?** [Check the Compose project name and database path first](docs/configuration.md#upgrade-from-spinup-local-wp).
 
-## Install this checkout
+## Install CloakWP Local
 
 Use Node 24 or newer for the default Portless HTTPS setup, Docker Engine 25 or newer and a recent Compose plugin. On Node 20 or 22, use HTTP or your own proxy provider. The stack uses [health check start intervals](https://docs.docker.com/reference/dockerfile/#healthcheck), profiles and `up --wait`. You can use Docker Desktop or a local Linux engine. The containers supply PHP, Composer and WP-CLI.
 
-Until the new CLI is published, install the package from this checkout. From the package directory, run `npm install` and `npm pack`. Install the resulting archive in your project.
+Install the CLI as a development dependency in your project. When upgrading, remove the old package first because both packages provide the `spinup-local-wp` executable.
 
 ```sh
-npm install --save-dev /path/to/cloakwp-local-0.3.0.tgz
+npm install --save-dev @cloakwp/local
 npx cloakwp-local --help
 ```
 
