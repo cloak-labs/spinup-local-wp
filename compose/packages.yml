@@ -1,0 +1,9 @@
+services:
+  nginx:
+    volumes:
+      - "${VOLUME_LOCAL_PACKAGES_PATH}:/var/www/local-packages:ro,cached"
+  wordpress: &packages
+    volumes:
+      - "${VOLUME_LOCAL_PACKAGES_PATH}:/var/www/local-packages:rw,cached"
+  wordpress-debug: *packages
+  composer: *packages

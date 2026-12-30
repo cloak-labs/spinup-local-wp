@@ -1,0 +1,7 @@
+# Applied before user overrides when an image is available or explicitly requested.
+services:
+  wordpress: &runtime
+    build: !reset null
+    image: ${CLOAKWP_PHP_IMAGE}
+  wordpress-debug: *runtime
+  composer: *runtime

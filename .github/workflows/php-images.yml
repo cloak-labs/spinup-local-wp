@@ -1,0 +1,84 @@
+name: PHP images
+
+on:
+  pull_request:
+    branches: [dev, main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - Dockerfile
+      - docker-entrypoint.sh
+      - .dockerignore
+      - .github/workflows/php-images.yml
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/cloak-labs/cloakwp-local-php
+
+jobs:
+  build:
+    if: github.event.pull_request.draft != true
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ["8.3", "8.4"]
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    env:
+      PHP: ${{ matrix.php }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and exercise the native runtime
+        run: |
+          tag="$IMAGE:$GITHUB_SHA-php$PHP-$ARCH"
+          docker build --platform "linux/$ARCH" --build-arg "PHP_VERSION=$PHP" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$tag" .
+          docker run --rm -e PHP "$tag" php -r '
+            exit(PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION === getenv("PHP")
+              && extension_loaded("mysqli") && extension_loaded("imagick") ? 0 : 1);'
+          docker run --rm "$tag" composer --version
+          docker run --rm "$tag" wp --allow-root --version
+      - name: Upload the tested architecture for this release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$GITHUB_SHA-php$PHP-$ARCH"
+
+  publish:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      packages: write
+    steps:
+      - name: Assemble and inspect both multi-platform tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for php in 8.3 8.4; do
+            tag="$IMAGE:${GITHUB_REF_NAME#v}-php$php"
+            docker buildx imagetools create --tag "$tag" \
+              "$IMAGE:$GITHUB_SHA-php$php-amd64" "$IMAGE:$GITHUB_SHA-php$php-arm64"
+            docker buildx imagetools inspect --raw "$tag" | jq -e \
+              '[.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64","arm64"]'
+          done

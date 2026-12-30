@@ -1,96 +1,133 @@
 services:
   nginx:
-    image: nginx:latest
+    image: nginx:stable
     container_name: ${APP_NAME}-nginx
     ports:
-      # Host port configurable so local stacks can free :80 (e.g. portless HTTPS redirect).
-      - "${NGINX_HOST_PORT:-80}:80"
+      - "${CLOAKWP_BIND}:${NGINX_HOST_PORT}:80"
     volumes:
-      - "./nginx/:/etc/nginx/templates/"
-      - "${VOLUME_WORDPRESS_PATH:-../../../}:/var/www/html:rw,cached"
-      - "${VOLUME_LOCAL_PACKAGES_PATH}:/var/www/local-packages:rw,cached"
+      - "${CLOAKWP_ASSETS}/nginx:/etc/nginx/templates:ro"
+      - "${VOLUME_WORDPRESS_PATH}:/var/www/html:ro,cached"
     environment:
-      - "NGINX_ENVSUBST_TEMPLATE_SUFFIX=.conf"
-      - "DOMAIN=${LOCAL_DOMAIN}"
-      - "MULTISITE=${MULTISITE:-0}"
+      NGINX_ENVSUBST_TEMPLATE_SUFFIX: ".conf"
+      DOMAIN: "${LOCAL_DOMAIN}"
+      MULTISITE: "${MULTISITE}"
+      DOCUMENT_ROOT_SUFFIX: "${CLOAKWP_DOCUMENT_ROOT}"
+      CORE_PATH: "${CLOAKWP_CORE_PATH}"
+      DEBUG_UPSTREAM: "${CLOAKWP_DEBUG_UPSTREAM}"
     depends_on:
-      - wordpress
-    restart: always
+      wordpress:
+        condition: service_healthy
+    restart: unless-stopped
     logging:
-      driver: ${DOCKER_LOGGING_DRIVER_NGINX:-none}
+      driver: ${DOCKER_LOGGING_DRIVER_NGINX:-local}
 
   mysql:
-    image: mariadb:10.7
+    image: ${CLOAKWP_DB_IMAGE}
     container_name: ${APP_NAME}-mysql
-    command: --defaults-extra-file=/etc/mysql/conf.d/mariadb.cnf --lower_case_table_names=2
+    command: --lower_case_table_names=2
     volumes:
-      - "${VOLUME_WORDPRESS_PATH:-../../../}data/db:/var/lib/mysql:delegated,rw"
-      - ./config/mariadb.cnf:/etc/mysql/conf.d/mariadb.cnf:ro
+      - "${CLOAKWP_DB_SOURCE}:/var/lib/mysql:rw"
+      - "${CLOAKWP_ASSETS}/config/mariadb.conf:/etc/mysql/conf.d/cloakwp.cnf:ro"
     environment:
-      - MYSQL_ROOT_PASSWORD=${DB_ROOT_PASSWORD}
-      - MYSQL_DATABASE=${DB_NAME}
-      - MYSQL_USER=${DB_USER}
-      - MYSQL_PASSWORD=${DB_PASSWORD}
-    restart: always
-    ports:
-      - "3306:3306"
+      MYSQL_ROOT_PASSWORD: "${DB_ROOT_PASSWORD}"
+      MYSQL_DATABASE: "${DB_NAME}"
+      MYSQL_USER: "${DB_USER}"
+      MYSQL_PASSWORD: "${DB_PASSWORD}"
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
     logging:
-      driver: ${DOCKER_LOGGING_DRIVER_MYSQL:-none}
+      driver: ${DOCKER_LOGGING_DRIVER_MYSQL:-local}
 
   wordpress:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    build: &php-build
+      context: ${CLOAKWP_ASSETS}
+      args:
+        PHP_VERSION: ${CLOAKWP_PHP_VERSION}
     container_name: ${APP_NAME}-wordpress
+    working_dir: /var/www/html
     volumes:
-      - ./config/php.ini:/usr/local/etc/php/conf.d/php.ini
-      - ./config/xdebug.ini:/usr/local/etc/php/conf.d/xdebug.ini
-      - ./config/fpm/php-fpm.conf:/usr/local/etc/php-fpm.conf
-      - ./config/fpm/www.conf:/usr/local/etc/php-fpm.d/www.conf
-      - "${VOLUME_WORDPRESS_PATH:-../../../}:/var/www/html:rw,cached"
-      - "${VOLUME_LOCAL_PACKAGES_PATH}:/var/www/local-packages:rw,cached"
+      - "${CLOAKWP_ASSETS}/config/php.ini:/usr/local/etc/php/conf.d/php.ini:ro"
+      - "${CLOAKWP_ASSETS}/config/xdebug.ini:/usr/local/etc/php/conf.d/xdebug.ini:ro"
+      - "${CLOAKWP_ASSETS}/config/fpm/php-fpm.conf:/usr/local/etc/php-fpm.conf:ro"
+      - "${CLOAKWP_ASSETS}/config/fpm/www.conf:/usr/local/etc/php-fpm.d/www.conf:ro"
+      - "${VOLUME_WORDPRESS_PATH}:/var/www/html:rw,cached"
     depends_on:
-      - mysql
-    restart: always
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      # Port 9000 (2328 hex) in TCP_LISTEN (0A). A TCP connection here would
+      # wake the on-demand debugger pool on every health check.
+      test:
+        [
+          "CMD",
+          "grep",
+          "-Eq",
+          ":2328 [0:]+ 0A ",
+          "/proc/net/tcp",
+          "/proc/net/tcp6",
+        ]
+      interval: 10s
+      start_period: 5s
+      start_interval: 1s
+      timeout: 3s
+      retries: 6
+    restart: unless-stopped
     logging:
-      driver: ${DOCKER_LOGGING_DRIVER_WP:-none}
+      driver: ${DOCKER_LOGGING_DRIVER_WP:-local}
+
+  wordpress-debug:
+    extends:
+      service: wordpress
+    profiles: ["debug"]
+    container_name: ${APP_NAME}-wordpress-debug
+    volumes:
+      - "${CLOAKWP_ASSETS}/config/debug.ini:/usr/local/etc/php/conf.d/zzz-debug.ini:ro"
+      - "${CLOAKWP_ASSETS}/config/fpm/debug.conf:/usr/local/etc/php-fpm.d/zzz-debug.conf:ro"
 
   phpmyadmin:
-    image: phpmyadmin/phpmyadmin
+    profiles: ["admin"]
+    image: phpmyadmin:5
     container_name: ${APP_NAME}-phpmyadmin
     volumes:
-      - ./config/phpmyadmin.ini:/usr/local/etc/php/conf.d/phpmyadmin.ini
-      - ./config/apache-servername.conf:/etc/apache2/conf.d/servername.conf
+      - "${CLOAKWP_ASSETS}/config/phpmyadmin.ini:/usr/local/etc/php/conf.d/phpmyadmin.ini:ro"
+      - "${CLOAKWP_ASSETS}/config/apache-servername.conf:/etc/apache2/conf-enabled/servername.conf:ro"
     environment:
-      # Always the local Docker MySQL, even when WordPress PHP is tunneled
-      # to staging/production via `pnpm wp:db`.
       PMA_HOST: mysql
       PMA_PORT: 3306
-      MYSQL_ROOT_PASSWORD: "${DB_ROOT_PASSWORD}"
     ports:
-      - "8082:80"
-    links:
-      - mysql:mysql
+      - "${CLOAKWP_BIND}:${PHPMYADMIN_HOST_PORT}:80"
+    depends_on:
+      mysql:
+        condition: service_healthy
     logging:
-      driver: ${DOCKER_LOGGING_DRIVER_PHPMYADMIN:-none}
+      driver: ${DOCKER_LOGGING_DRIVER_PHPMYADMIN:-local}
 
+  # Keep the service hostname used by installed sendmail clients and SMTP plugins.
   mailhog:
-    image: mailhog/mailhog
+    profiles: ["mail"]
+    image: axllent/mailpit:v1.35.1
     container_name: ${APP_NAME}-mailhog
     ports:
-      - "8025:8025"
-      - "1025:1025"
+      - "${CLOAKWP_BIND}:${MAIL_HOST_PORT}:8025"
+      - "${CLOAKWP_BIND}:${SMTP_HOST_PORT}:1025"
     logging:
-      driver: ${DOCKER_LOGGING_DRIVER_MAILHOG:-none}
+      driver: ${DOCKER_LOGGING_DRIVER_MAILHOG:-local}
 
   composer:
-    image: composer
-    container_name: ${APP_NAME}-composer
+    profiles: ["tools"]
+    build: *php-build
+    entrypoint: ["composer"]
+    environment:
+      COMPOSER_ALLOW_SUPERUSER: "1"
     working_dir: /var/www/html
-    restart: "no"
-    # Keep platform checks enabled so Composer resolution matches the PHP 8.4 runtime.
     volumes:
-      - "${VOLUME_WORDPRESS_PATH:-../../../}:/var/www/html:rw,cached"
-      - "${VOLUME_LOCAL_PACKAGES_PATH}:/var/www/local-packages:rw,cached"
+      - "${VOLUME_WORDPRESS_PATH}:/var/www/html:rw,cached"
     logging:
-      driver: ${DOCKER_LOGGING_DRIVER_COMPOSER:-none}
+      driver: ${DOCKER_LOGGING_DRIVER_COMPOSER:-local}
+
+volumes:
+  database:

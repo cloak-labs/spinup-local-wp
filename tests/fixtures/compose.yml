@@ -1,0 +1,13 @@
+services:
+  wordpress:
+    image: ${SPINUP_TEST_IMAGE}
+    pull_policy: never
+  wordpress-debug:
+    image: ${SPINUP_TEST_IMAGE}
+    pull_policy: never
+    environment:
+      # Never contact the developer's IDE during a routing test.
+      XDEBUG_CLIENT_HOST: 127.0.0.1
+  composer:
+    image: ${SPINUP_TEST_IMAGE}
+    pull_policy: never

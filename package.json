@@ -1,9 +1,10 @@
 {
-  "name": "@cloakwp/spinup-local-wp",
-  "version": "0.2.0",
-  "description": "Spin up your local WordPress/Bedrock instance with zero-config, using Docker under the hood.",
+  "name": "@cloakwp/local",
+  "version": "0.3.0",
+  "description": "CloakWP Local runs WordPress, Bedrock and multisite projects with Docker Compose. Includes a CLI and an extensible Node API.",
   "license": "LGPL-3.0-only",
   "bin": {
+    "cloakwp-local": "./bin/cloakwp-local.js",
     "spinup-local-wp": "./bin/spinup-local-wp.js"
   },
   "repository": {
@@ -29,10 +30,35 @@
     "yargs": "^17.7.2"
   },
   "scripts": {
+    "test": "node --test tests/*.test.js",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check ."
   },
   "devDependencies": {
     "oxfmt": "0.71.0"
+  },
+  "main": "./lib/index.js",
+  "types": "./lib/index.d.ts",
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "config",
+    "compose",
+    "nginx",
+    "docker-compose*.yml",
+    "Dockerfile",
+    "docker-entrypoint.sh",
+    ".dockerignore",
+    ".env.example",
+    "docs"
+  ],
+  "optionalDependencies": {
+    "portless": "0.15.4"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

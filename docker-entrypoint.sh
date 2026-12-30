@@ -6,7 +6,7 @@ set -eu
 # We resolve an IPv4 address (A record) and pass it as a numeric client_host via XDEBUG_CONFIG.
 
 DEFAULT_HOST="${XDEBUG_DEFAULT_CLIENT_HOST:-host.docker.internal}"
-RESOLVED_HOST="$(php -r "echo gethostbyname('${DEFAULT_HOST}');" 2>/dev/null || true)"
+RESOLVED_HOST="$(php -r 'echo gethostbyname($argv[1]);' -- "$DEFAULT_HOST" 2>/dev/null || true)"
 
 # If resolution fails, gethostbyname returns the input string; fall back to the original hostname.
 if [ -z "${RESOLVED_HOST}" ] || [ "${RESOLVED_HOST}" = "${DEFAULT_HOST}" ]; then

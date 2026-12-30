@@ -1,156 +1,122 @@
-# Spinup Local WP
+# CloakWP Local
 
-Made by the [CloakWP](https://github.com/cloak-labs/cloakwp) team.
+Run a real WordPress checkout with Docker Compose. Keep your files on the host, run WP-CLI and Composer with the site's PHP version, and catch outgoing mail in a local inbox. The CLI understands classic WordPress, Bedrock, CloakWP Bedrock and subdirectory multisite.
 
-Spinup Local WP makes local WordPress development easy for projects using the [Bedrock](https://roots.io/bedrock/) boilerplate by Roots (currently untested with regular WordPress) -- which is designed for developers who want to manage their projects with Git and Composer. It also works with [CloakWP Bedrock](https://github.com/cloak-labs/cloakwp-bedrock), our modified version of Bedrock specifically tuned for CloakWP headless WordPress projects.
+The new package is `@cloakwp/local`. It includes the `cloakwp-local` and `spinup-local-wp` commands. The original `@cloakwp/spinup-local-wp` remains available for existing projects. **Upgrading a running project?** [Check the Compose project name and database path first](docs/configuration.md#upgrade-from-spinup-local-wp).
 
-It works similarly to how `@wordpress/env` abstracts the complexity of managing your own Docker setup, providing a set of simple commands to magically spin up your local WordPress instance; however, unlike `@wordpress/env`, Spinup Local WP isn't designed to only handle transient dev environments solely for the purpose of testing custom plugins/themes; it is meant to be used alongside your real, version-controlled WordPress instance.
+## Install CloakWP Local
 
-It's an NPM package that acts as an abstraction layer over a typical, best-practice [Docker + Docker Compose](https://docs.docker.com/compose/) setup for WordPress. It includes the following services/features:
+Use Node 24 or newer for the default Portless HTTPS setup, Docker Engine 25 or newer and a recent Compose plugin. On Node 20 or 22, use HTTP or your own proxy provider. The stack uses [health check start intervals](https://docs.docker.com/reference/dockerfile/#healthcheck), profiles and `up --wait`. You can use Docker Desktop or a local Linux engine. The containers supply PHP, Composer and WP-CLI.
 
-- PHP 8.4,
-- Nginx server,
-- MariaDB (popular MySQL fork),
-- [WP-CLI](https://wp-cli.org/) - the command-line interface for WordPress,
-- [PhpMyAdmin](https://www.phpmyadmin.net/) - free database administration tool
-- [MailHog](https://github.com/mailhog/MailHog) - an email testing tool for developers -- configure your outgoing SMTP server and view your outgoing email in a web UI.
+Install the CLI as a development dependency in your project. When upgrading, remove the old package first because both packages provide the `spinup-local-wp` executable.
 
-# Getting Started
-
-## Requirements
-
-You must download/install the following:
-
-- Composer
-- PHP >= 8.4
-- [Docker](https://www.docker.com/get-started) + Docker Compose + Docker Desktop
-- NPM
-- Node.js
-
-## Install
-
-If you're building a headless WordPress project, you should strongly consider using [CloakWP Bedrock](https://github.com/cloak-labs/cloakwp-bedrock), which comes with Spinup Local WP pre-installed and configured.
-
-Otherwise, if you're using the regular Bedrock boilerplate, follow these steps:
-
-1. Spin up a new WordPress project using [Bedrock](https://roots.io/bedrock/) via `composer create-project roots/bedrock` (already have a WP install? skip to step #4).
-2. cd into the newly created folder (and optionally run `code .` to open it in VS Code)
-3. Optionally follow the [other steps](https://roots.io/bedrock/docs/installation/) outlined in Bedrock's installation docs
-4. Run `npm init` and follow the prompts to generate a `package.json` file
-5. Run `npm install @cloakwp/spinup-local-wp`
-6. Add the following to your package.json's `scripts`:
-
-```json
-"dev": "spinup-local-wp dc up",
-"down": "spinup-local-wp dc down",
-"stop": "spinup-local-wp dc stop",
-"composer": "spinup-local-wp dc run --rm --remove-orphans composer",
-"generate-env": "php -r \"copy('.env.example', '.env');\""
-"spinup-local-wp": "spinup-local-wp"
+```sh
+npm install --save-dev @cloakwp/local
+npx cloakwp-local --help
 ```
 
-7. Create a `.env` file from `.env.example` and add this variable: `APP_NAME='enter-project-name'`; optionally add other env variables, as noted in the [example file here](https://github.com/cloak-labs/spinup-local-wp/.env.example), to further customize Spinup Local WP's behavior. For example, if WordPress is not properly spinning up when following the next "Run" steps below, it's likely because you need to adjust the `VOLUME_WORDPRESS_PATH` to point to your WordPress installation folder (should work out of the box if using NPM, but not PNPM, for example).
+With a linked workspace dependency, use `pnpm exec cloakwp-local` after installing workspace dependencies. For a direct checkout, call `node /path/to/spinup-local-wp/bin/cloakwp-local.js` from your WordPress project.
 
-## Run
+## Start an existing site
 
-- open the Docker Desktop app,
-- from your WordPress project root, run:
+1. Check your development environment. Point WordPress at the Compose hostname `mysql` with your local database name, username and password. Match the site's home URL to the HTTP port or local HTTPS proxy. Existing WordPress settings and content stay under your control.
+2. For a Composer project, run `npx cloakwp-local composer install`. This also works before the site starts.
+3. Run the checks and start the site.
 
-```shell
-npm run dev
+```sh
+npx cloakwp-local config
+npx cloakwp-local doctor
+npx cloakwp-local up
+npx cloakwp-local wp core version
 ```
 
-... assuming you configured the `dev` script from above, this will run `spinup-local-wp docker-compose up` for you.
+Open the HTTPS address printed by `up`. [Portless](docs/workflows.md#pick-the-url-first) maps it to Nginx on [127.0.0.1:8080](http://127.0.0.1:8080) by default. The first start may ask to trust its local certificate authority. Set `proxy: false` for HTTP only. For PHP 8.3 and 8.4, [Local checks for a prebuilt image](docs/workflows.md#choose-a-php-runtime) and builds locally if the image is unavailable.
 
-- access your local WordPress instance from http://localhost/wp/wp-admin
-- access PhpMyAdmin from http://127.0.0.1:8082/
-- access MailHog from http://0.0.0.0:8025/
+[Mailpit](http://127.0.0.1:8025) captures PHP mail. Configure SMTP plugins to use `mailhog:1025` inside the stack. The hostname stays compatible with Spinup. Plugins configured with an external mail API or SMTP server can still send real email.
 
-## Common Issues
+An existing checkout needs its own database import or WordPress installation. `up` starts the services without installing WordPress or editing your files. See the [configuration guide](docs/configuration.md) for database settings, paths, custom ports and migration steps.
 
-### 1. Can't upload images
+## Create a fresh site
 
-If you get an error along the lines of "Unable to create directory uploads/2023/08. Is its parent directory writable by the server?" when uploading images to the WP Media Library, you must reset the permissions of the `uploads` folder:
+From a directory where the CLI is installed, choose a folder that doesn't exist yet.
 
-1. Run your project
-2. In Docker Desktop, click into the `nginx` container, and under the `Terminal` tab run the following:
-
-```bash
-cd var/www/html/public/app
-chown -R www-data:www-data uploads
-chmod -R 755 uploads
+```sh
+npx cloakwp-local create demo
+npx cloakwp-local --root demo status
+npx cloakwp-local --root demo wp option get home
+npx cloakwp-local --root demo down
 ```
 
-3. Try uploading an image again and it should work
+`create` checks for free ports, saves the chosen ports and a unique project name, generates database credentials and WordPress salts, starts the stack and downloads core into `public/`. [WP-CLI generates an admin password](https://developer.wordpress.org/cli/commands/core/install/). Save it from the terminal and sign in as `admin` at the printed URL. The example opens at `https://demo.localhost`. Choose another name with `create demo --hostname=shop` or use `create demo --no-proxy --port=8085` for HTTP.
 
-## Tools
+The generated site is a sandbox. Its `.gitignore` excludes WordPress, including changes inside `public/`, and the two files containing credentials. Use your own source-controlled checkout for plugin or theme development. The database lives in a Compose volume. `down` keeps it. **Adding `--volumes` to down deletes the named database volume.**
 
-### Update WordPress Core and Composer packages (plugins/themes)
+## Before trying a plugin or database change
 
-From your project root, run:
+Pause writes to the local database. Save a snapshot and test that it imports.
 
-```shell
-npm run composer update
+```sh
+npx cloakwp-local --root demo snapshot save clean
+npx cloakwp-local --root demo snapshot verify clean
 ```
 
----
+To undo database changes, run `npx cloakwp-local --root demo snapshot restore clean --yes`. Local verifies the snapshot, saves a recovery copy of the current tables and checks the restored database. [Review what snapshots cover](docs/workflows.md#save-a-restore-point) before using them on an existing project.
 
-### Use WP-CLI
+## Everyday commands
 
-First, login to the WordPress Docker container:
+Place CloakWP Local options before the command. Tool arguments after it pass through as separate arguments. Use `npx` or `pnpm exec` for project-local installations.
 
-```shell
-docker exec -it {my-website}-wordpress bash
+| Command                                         | What it does                                                                                       |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `cloakwp-local init`                            | Writes an editable config and a sample `health` command. Keeps any config already present.         |
+| `cloakwp-local --json config`                   | Prints resolved settings and commands, excluding the process environment and database credentials. |
+| `cloakwp-local --json doctor`                   | Checks paths, core files, Compose, the daemon and host ports. Errors set a nonzero exit code.      |
+| `cloakwp-local --dry-run up`                    | Shows the command plan without running hooks or subprocesses.                                      |
+| `cloakwp-local up`                              | Starts services in the background and waits for health checks. `start` is an alias.                |
+| `cloakwp-local rebuild`                         | Rebuilds images and recreates running services.                                                    |
+| `cloakwp-local status`                          | Lists containers and published ports. `ps` is an alias.                                            |
+| `cloakwp-local logs -f wordpress`               | Follows the PHP logs.                                                                              |
+| `cloakwp-local wp plugin list --format=json`    | Runs WP-CLI using the resolved core path.                                                          |
+| `cloakwp-local wp-debug option get home`        | Runs one WP-CLI command through Xdebug.                                                            |
+| `cloakwp-local php -v` or `cloakwp-local shell` | Runs PHP or opens a shell in the WordPress container.                                              |
+| `cloakwp-local composer install`                | Runs a disposable Composer container using the same PHP build.                                     |
+| `cloakwp-local reload`                          | Sends USR2 to the enabled PHP pools for a graceful reload.                                         |
+| `cloakwp-local restart`, `stop`, `down`         | Restart, stop or remove containers and networks.                                                   |
+| `cloakwp-local dc up -d --remove-orphans`       | Passes a native command to Compose. `compose` and `docker-compose` are aliases.                    |
+
+## Change a project default
+
+Run `cloakwp-local init` and edit `cloakwp.local.mjs`. This example sets up `https://studio.localhost`, turns off the mail service, changes the HTTP port, adds a command and checks the installation after startup.
+
+```js
+import { defineConfig } from "@cloakwp/local";
+
+export default defineConfig({
+  proxy: { hostname: "studio" },
+  ports: { http: 8085 },
+  features: { mail: false },
+  commands: {
+    up: ({ defaults }, args) => [
+      ...defaults.up(args),
+      ...defaults.wp(["core", "is-installed"]),
+    ],
+    plugins: ({ defaults }, args) => defaults.wp(["plugin", "list", ...args]),
+  },
+});
 ```
 
-... replacing {my-website} with the APP_NAME env variable value you set during the "Install" steps above.
+`cloakwp-local plugins --status=active` now uses your project command. You can replace any stack command, add or replace Compose files, or supply the runner that executes each step. You can also [replace Portless with your own HTTPS provider](docs/workflows.md#replace-portless). See [configuration and extension examples](docs/configuration.md) and [the design review](docs/design.md).
 
-Then, run a wp-cli command:
+## Debug PHP
 
-```shell
-wp search-replace https://olddomain.com https://newdomain.com --allow-root
-```
+Map `/var/www/html` to your WordPress directory in the IDE and listen on port 9003. Use a browser debugger extension or append `?XDEBUG_SESSION_START=editor` to the URL. The session cookie sends subsequent requests, including editor AJAX, to the debug pool. Visit `?XDEBUG_SESSION_STOP=1` to stop.
 
----
+Nginx checks query and cookie names. Body-only triggers stay on the ordinary pool. `XDEBUG_TRIGGER` can start profiling as well as step debugging. Use the session cookie for step debugging alone. You can disable the debug service with `features.debug: false`.
 
-### Useful Docker Commands
+## If something goes wrong
 
-Login to the docker container
-
-```shell
-docker exec -it {container-name} bash
-```
-
-To run Docker Compose commands, use the `spinup-local-wp` command followed by `docker-compose`, or `dc` for short, followed by the Docker Compose command you wish to run (eg. `stop`, `down`, etc.). Examples:
-
-Stop
-
-```shell
-npm run spinup-local-wp dc stop
-```
-
-Down (stop and remove)
-
-```shell
-npm run spinup-local-wp dc down
-```
-
-Cleanup
-
-```shell
-npm run spinup-local-wp dc rm -v
-```
-
-Recreate
-
-```shell
-npm run spinup-local-wp dc up -d --force-recreate
-```
-
-Rebuild docker container when Dockerfile has changed due to package update
-
-```shell
-npm run spinup-local-wp dc up -d --force-recreate --build
-```
-
-</details>
+- **Wrong site or an empty database.** Check the project, database directory and web root in `config` before importing anything. A different Compose project has its own volume.
+- **A port is busy.** Run `doctor`, change the relevant port and update the site's home URL if needed. A local HTTPS proxy can keep its public URL while forwarding to another port.
+- **Uploads or CLI files have the wrong owner.** Check the owner of the affected host directory. On Linux, use `user` for CLI writes and grant the PHP worker write access only where needed.
+- **A fresh installation stopped halfway.** Enter the new folder and run `doctor` and `up`. Run `wp core download` if core is missing. If `wp core is-installed` reports an uninstalled site, run `wp core install --url=SITE_URL --title=Local --admin_user=admin --admin_email=admin@example.test --skip-email` replacing `SITE_URL` with the URL from `config`. Prefix these commands with `cloakwp-local`.
+- **Changed a Dockerfile or PHP version.** Run `rebuild` without service arguments to refresh all enabled services and the Composer image.
