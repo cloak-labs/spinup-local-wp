@@ -1,0 +1,53 @@
+name: CloakWP Local
+
+on:
+  pull_request:
+    branches: [dev, main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  # A delayed draft event must not cancel a ready-for-review run.
+  group: local-${{ github.ref }}-${{ github.event.pull_request.draft }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 24]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - run: npm install --no-package-lock --ignore-scripts
+      - run: npm run format:check
+      - run: docker compose version
+      - if: matrix.node == 20
+        run: npm test
+      - if: matrix.node == 24
+        run: |
+          docker build -t cloakwp-local-test .
+          ref=$(node -p '"ghcr.io/cloak-labs/cloakwp-local-php:" + require("./package.json").version + "-php8.4"')
+          docker tag cloakwp-local-test "$ref"
+          SPINUP_TEST_IMAGE=cloakwp-local-test CLOAKWP_TEST_INSTALL=1 npm test
+      - name: Check both installed commands
+        run: |
+          archive="$PWD/$(npm pack --silent)"
+          cd "$(mktemp -d)"
+          npm install --ignore-scripts "$archive"
+          node -e 'require("@cloakwp/local").createLocal().then(local => console.log(local.settings.url))'
+          node_modules/.bin/cloakwp-local --version
+          node_modules/.bin/spinup-local-wp dc config --quiet

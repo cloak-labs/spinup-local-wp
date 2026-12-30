@@ -1,0 +1,5 @@
+services:
+  wordpress: &crosswind
+    volumes:
+      - "${VOLUME_CROSSWIND_PATH}:/var/www/crosswind:ro"
+  wordpress-debug: *crosswind

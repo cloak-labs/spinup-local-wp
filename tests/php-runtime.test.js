@@ -1,69 +1,146 @@
 const assert = require("node:assert/strict");
-const { execFileSync } = require("node:child_process");
-const { copyFileSync, mkdirSync, mkdtempSync, rmSync } = require("node:fs");
+const { execFileSync, spawnSync } = require("node:child_process");
+const {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} = require("node:fs");
 const { tmpdir } = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 const { setTimeout: sleep } = require("node:timers/promises");
 
-function stack(t, linux = false) {
-  const root = mkdtempSync(path.join(tmpdir(), "spinup-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  mkdirSync(path.join(root, "public"));
-  copyFileSync(
-    path.join(__dirname, "fixtures/index.php"),
-    path.join(root, "public/index.php"),
-  );
-  const name = path.basename(root).toLowerCase();
-  const env = {
-    PATH: process.env.PATH,
-    HOME: process.env.HOME,
-    APP_NAME: name,
-    LOCAL_DOMAIN: "localhost",
-    DB_NAME: "unused",
-    DB_USER: "unused",
-    DB_PASSWORD: "unused",
-    DB_ROOT_PASSWORD: "unused",
-    VOLUME_WORDPRESS_PATH: root + "/",
-    VOLUME_LOCAL_PACKAGES_PATH: root,
-    VOLUME_CROSSWIND_PATH: root,
-    NGINX_HOST_PORT: "127.0.0.1:",
-    SPINUP_TEST_IMAGE: process.env.SPINUP_TEST_IMAGE,
+const { createServer } = require("node:net");
+const { createLocal } = require("..");
+const image = process.env.SPINUP_TEST_IMAGE;
+const docker =
+  spawnSync("docker", ["compose", "version"], { stdio: "ignore" }).status === 0;
+
+async function port() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const number = server.address().port;
+      server.close(() => resolve(number));
+    });
+  });
+}
+
+async function stack(t, linux = false, overrides = {}) {
+  // mkdtemp creates a private directory (0700). Linux bind mounts preserve
+  // that mode, so give nginx and PHP a traversable project below it.
+  const parent = mkdtempSync(path.join(tmpdir(), "spinup-"));
+  const root = path.join(parent, "site");
+  let started = false;
+  t.after(async () => {
+    try {
+      if (started)
+        await local.run("dc", ["down", "--volumes", "--timeout", "2"]);
+    } finally {
+      rmSync(parent, { recursive: true, force: true });
+    }
+  });
+  const web = path.join(root, overrides.documentRoot ?? "public");
+  mkdirSync(path.join(web, "wp/wp-admin"), { recursive: true });
+  const fixture = path.join(__dirname, "fixtures/index.php");
+  copyFileSync(fixture, path.join(web, "index.php"));
+  copyFileSync(fixture, path.join(web, "wp/wp-admin/index.php"));
+  writeFileSync(path.join(web, ".env"), "private");
+  writeFileSync(path.join(web, "auth.json"), "private");
+  const config = {
+    name: path.basename(parent).toLowerCase(),
+    packages: ".",
+    crosswind: ".",
+    multisite: true,
+    ports: { http: await port() },
+    features: { mail: false },
+    compose: {
+      command: ["docker", "compose"],
+      overrides: image ? [path.join(__dirname, "fixtures/compose.yml")] : [],
+    },
+    ...overrides,
   };
-  const files = ["docker-compose.yml"];
-  if (linux) files.push("docker-compose.linux.yml");
-  if (env.SPINUP_TEST_IMAGE) files.push("tests/fixtures/compose.yml");
-  return (...args) =>
-    execFileSync(
-      "docker-compose",
-      ["-p", name, ...files.flatMap((f) => ["-f", f]), ...args],
-      {
-        cwd: path.join(__dirname, ".."),
+  let output;
+  const local = await createLocal({
+    root,
+    platform: linux ? "linux" : "darwin",
+    config,
+    env: {
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      SPINUP_TEST_IMAGE: image,
+    },
+    runner({ argv, env, cwd }) {
+      output = execFileSync(argv[0], argv.slice(1), {
+        cwd,
         env,
         encoding: "utf8",
-        timeout: 30000,
-      },
-    ).trim();
+        timeout: 60000,
+      }).trim();
+      return 0;
+    },
+  });
+  return async (...args) => {
+    if (args[0] === "up") started = true;
+    await local.run("dc", args);
+    return output;
+  };
 }
 
 for (const linux of [false, true]) {
-  test(`both PHP services share code and networking (${linux ? "Linux" : "Desktop"})`, (t) => {
-    const compose = stack(t, linux);
-    const { services } = JSON.parse(compose("config", "--format", "json"));
-    const normal = services.wordpress;
-    const debug = services["wordpress-debug"];
-    assert.deepEqual(debug.build, normal.build);
-    for (const mount of normal.volumes)
-      assert.deepEqual(
-        debug.volumes.find((v) => v.target === mount.target),
-        mount,
+  test(
+    `both PHP services share code and networking (${linux ? "Linux" : "Desktop"})`,
+    { skip: !docker && "Docker Compose is required" },
+    async (t) => {
+      const compose = await stack(t, linux);
+      const { services } = JSON.parse(
+        await compose("config", "--format", "json"),
       );
-    assert.ok(services.nginx.depends_on.wordpress);
-    assert.ok(services.nginx.depends_on["wordpress-debug"]);
-    assert.deepEqual(debug.extra_hosts, normal.extra_hosts);
-    if (linux) assert.match(JSON.stringify(debug.extra_hosts), /host-gateway/);
-    else assert.equal(debug.extra_hosts, undefined);
-  });
+      const normal = services.wordpress;
+      const debug = services["wordpress-debug"];
+      assert.deepEqual(debug.build, normal.build);
+      for (const mount of normal.volumes)
+        assert.deepEqual(
+          debug.volumes.find((v) => v.target === mount.target),
+          mount,
+        );
+      assert.ok(services.nginx.depends_on.wordpress);
+      assert.equal(services.nginx.depends_on["wordpress-debug"], undefined);
+      assert.equal(
+        services.wordpress.depends_on.mysql.condition,
+        "service_healthy",
+      );
+      assert.equal(
+        services.nginx.depends_on.wordpress.condition,
+        "service_healthy",
+      );
+      assert.equal(services.mysql.ports, undefined);
+      assert.equal(services.nginx.ports[0].host_ip, "127.0.0.1");
+      assert.equal(services.composer, undefined);
+      assert.equal(services.mailhog, undefined);
+      assert.equal(services.phpmyadmin, undefined);
+      assert.equal(
+        services.mysql.volumes.find((v) => v.target === "/var/lib/mysql").type,
+        "volume",
+      );
+      assert.ok(
+        services.mysql.volumes.some((v) =>
+          v.source?.endsWith("config/mariadb.conf"),
+        ),
+      );
+      assert.ok(normal.volumes.some((v) => v.target === "/var/www/crosswind"));
+      assert.ok(
+        normal.volumes.some((v) => v.target === "/var/www/local-packages"),
+      );
+      assert.deepEqual(debug.extra_hosts, normal.extra_hosts);
+      if (linux)
+        assert.match(JSON.stringify(debug.extra_hosts), /host-gateway/);
+      else assert.equal(debug.extra_hosts, undefined);
+    },
+  );
 }
 
 test(
@@ -74,9 +151,10 @@ test(
       "Set SPINUP_TEST_IMAGE to a local Spinup PHP image",
   },
   async (t) => {
-    const compose = stack(t, process.platform === "linux");
-    t.after(() => compose("down", "--timeout", "2"));
-    compose(
+    const compose = await stack(t, process.platform === "linux", {
+      documentRoot: "web",
+    });
+    await compose(
       "up",
       "-d",
       "--no-build",
@@ -85,9 +163,15 @@ test(
       "wordpress-debug",
       "nginx",
     );
-    const host = compose("port", "nginx", "80");
-    const normal = { modes: [], jit: "tracing", checksFiles: true };
+    const host = await compose("port", "nginx", "80");
+    const normal = {
+      https: false,
+      modes: [],
+      jit: "tracing",
+      checksFiles: true,
+    };
     const debug = {
+      https: false,
       modes: ["debug", "profile"],
       jit: "disable",
       checksFiles: true,
@@ -111,6 +195,19 @@ test(
       await sleep(100);
     }
     await check("/", normal);
+    await check("/site/wp-admin/", normal);
+    const redirect = await fetch("http://" + host + "/site/wp-admin", {
+      redirect: "manual",
+    });
+    assert.equal(redirect.headers.get("location"), "/site/wp-admin/");
+    for (const file of [".env", "auth.json"]) {
+      assert.equal((await fetch("http://" + host + "/" + file)).status, 404);
+    }
+    await check(
+      "/",
+      { ...normal, https: true },
+      { headers: { "X-Forwarded-Proto": "https" } },
+    );
     await check("/site/wp-json/?q=XDEBUG_TRIGGER", normal);
     await check("/?other_XDEBUG_SESSION=1", normal);
     await check("/?XDEBUG_IGNORE=1", normal);
@@ -123,7 +220,42 @@ test(
       headers: { cookie: "lang=en; XDEBUG_SESSION=editor" },
     });
     await check("/", normal);
-    compose("stop", "--timeout", "2", "wordpress-debug");
+    await compose("stop", "--timeout", "2", "wordpress-debug");
     await check("/", normal);
+  },
+);
+
+test(
+  "a minimal stack omits tools and keeps triggered requests on ordinary PHP",
+  { skip: !docker && "Docker Compose is required" },
+  async (t) => {
+    const compose = await stack(t, false, {
+      documentRoot: ".",
+      features: { debug: false, mail: false },
+    });
+    const { services } = JSON.parse(
+      await compose("config", "--format", "json"),
+    );
+    assert.deepEqual(Object.keys(services).sort(), [
+      "mysql",
+      "nginx",
+      "wordpress",
+    ]);
+    assert.equal(services.nginx.environment.DEBUG_UPSTREAM, "wordpress:9000");
+    assert.equal(services.nginx.environment.DOCUMENT_ROOT_SUFFIX, "");
+    if (!image) return;
+    await compose(
+      "up",
+      "-d",
+      "--wait",
+      "--no-build",
+      "--no-deps",
+      "wordpress",
+      "nginx",
+    );
+    const host = await compose("port", "nginx", "80");
+    const response = await fetch("http://" + host + "/?XDEBUG_SESSION=editor");
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).modes, []);
   },
 );

@@ -4,6 +4,7 @@
   "semi": true,
   "sortPackageJson": false,
   "ignorePatterns": [
+    "data/**",
     "**/node_modules/**",
     "**/vendor/**",
     "**/dist/**",
