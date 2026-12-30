@@ -164,8 +164,14 @@ test(
       "nginx",
     );
     const host = await compose("port", "nginx", "80");
-    const normal = { modes: [], jit: "tracing", checksFiles: true };
+    const normal = {
+      https: false,
+      modes: [],
+      jit: "tracing",
+      checksFiles: true,
+    };
     const debug = {
+      https: false,
       modes: ["debug", "profile"],
       jit: "disable",
       checksFiles: true,
@@ -197,6 +203,11 @@ test(
     for (const file of [".env", "auth.json"]) {
       assert.equal((await fetch("http://" + host + "/" + file)).status, 404);
     }
+    await check(
+      "/",
+      { ...normal, https: true },
+      { headers: { "X-Forwarded-Proto": "https" } },
+    );
     await check("/site/wp-json/?q=XDEBUG_TRIGGER", normal);
     await check("/?other_XDEBUG_SESSION=1", normal);
     await check("/?XDEBUG_IGNORE=1", normal);

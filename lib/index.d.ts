@@ -1,6 +1,8 @@
 type MaybePromise<T> = T | Promise<T>;
 type Env = Record<string, string | undefined>;
 type CommandName =
+  | "proxy"
+  | "snapshot"
   | "up"
   | "rebuild"
   | "stop"
@@ -16,14 +18,52 @@ type CommandName =
   | "composer"
   | "dc";
 
-export type Step = { compose: string[] } | { exec: string[] };
+export type ProcessStep = { compose: string[] } | { exec: string[] };
+export type Step =
+  | ProcessStep
+  | { image: string; pull?: false }
+  | { proxy: "up" | "down" }
+  | { snapshot: string[] };
+export interface ProxyContext {
+  settings: Settings;
+  url: string;
+  hostname: string;
+  /** Loopback port for the upstream HTTP service. */
+  port: number;
+  execute(step: ProcessStep): Promise<void>;
+}
+export interface ProxyProvider {
+  name: string;
+  up(context: ProxyContext): MaybePromise<void>;
+  down(context: ProxyContext): MaybePromise<void>;
+  check?(context: ProxyContext): MaybePromise<string | void>;
+}
+export interface Snapshot {
+  format: 1;
+  name: string;
+  created: string;
+  project: string;
+  database: string;
+  tables: string[];
+  bytes: number;
+  sha256: string;
+}
+export type SnapshotResult =
+  | Snapshot
+  | Snapshot[]
+  | { verified: true; name: string }
+  | { restored: string; verified: true; backup?: string };
 export interface Invocation {
   argv: string[];
   cwd: string;
   /** May contain credentials. Do not log this field. */
   env: Env;
-  stdio: "inherit" | "ignore";
-  /** When present, send UTF-8 stdout to this callback. Used by doctor. */
+  /** Snapshot streams use an open file descriptor for stdin or stdout. */
+  stdio:
+    | "inherit"
+    | "ignore"
+    | ["ignore" | number, "ignore" | number, "inherit" | "ignore"];
+  /** When present, send UTF-8 stdout to this callback. Used by doctor and snapshots. */
   onOutput?: (text: string) => void;
 }
 export function runProcess(call: Invocation): Promise<number>;
@@ -35,8 +75,8 @@ export type Runner = (
 export interface CommandContext {
   settings: Settings;
   defaults: Record<CommandName, (args?: string[]) => Step[]>;
-  compose(...args: string[]): Step;
-  exec(program: string, ...args: string[]): Step;
+  compose(...args: string[]): { compose: string[] };
+  exec(program: string, ...args: string[]): { exec: string[] };
 }
 export type Command = (
   context: CommandContext,
@@ -77,6 +117,16 @@ export interface LocalConfig {
   crosswind?: string | false;
   database?: { image?: string; directory?: string | false };
   phpVersion?: string;
+  /** auto, build, or a custom Docker image reference. */
+  phpImage?: string;
+  proxy?:
+    | false
+    | {
+        hostname?: string;
+        port?: number;
+        trust?: boolean;
+        provider?: ProxyProvider;
+      };
   /** Container user for WP-CLI, shell, PHP CLI and Composer. */
   user?: string;
   compose?: {
@@ -117,6 +167,12 @@ export interface Settings {
   corePath: string;
   multisite: boolean;
   phpVersion: string;
+  phpImage?: { mode: "build" } | { mode: "auto" | "custom"; reference: string };
+  url: string;
+  proxy:
+    | false
+    | { hostname: string; port: number; trust?: boolean; provider: string };
+  stateDirectory: string;
   user?: string;
   bind: string;
   ports: Ports;
@@ -138,7 +194,8 @@ export interface Local {
   settings: Settings;
   commands: string[];
   plan(command: string, args?: string[]): Promise<Step[]>;
-  run(command: string, args?: string[]): Promise<void>;
+  run(command: "snapshot", args: string[]): Promise<SnapshotResult | void>;
+  run(command: string, args?: string[]): Promise<void | SnapshotResult>;
   doctor(): Promise<Check[]>;
 }
 export interface LocalOptions {
@@ -153,5 +210,10 @@ export interface LocalOptions {
 export function createLocal(options?: LocalOptions): Promise<Local>;
 export function createSite(
   root: string,
-  options?: { port?: number; runner?: Runner },
+  options?: {
+    port?: number;
+    runner?: Runner;
+    proxy?: boolean;
+    hostname?: string;
+  },
 ): Promise<{ root: string; url: string }>;

@@ -8,13 +8,13 @@ The CLI checks the root for one `cloakwp.local.mjs`, `.cjs`, `.js` or `.json` fi
 
 ## Upgrade from Spinup Local WP
 
-The npm dependency, old executable, `dc` and `docker-compose` continue to work. Existing scripts can migrate one at a time. Follow these steps before starting an existing checkout with the new version.
+Existing installs can keep using `@cloakwp/spinup-local-wp` at their current version. To upgrade, replace that dependency with `@cloakwp/local` and update any package imports. Avoid installing both together because they provide the same `spinup-local-wp` executable. The new package also ships `cloakwp-local` and accepts `dc` and `docker-compose`. Follow these steps before starting an existing checkout with the new version.
 
 1. Record the current Compose project with `docker compose ls --all`, the container prefix, the published ports and the database source. With the old CLI, use `spinup-local-wp dc ps`. Back up the local database. Confirm the application uses the local database before running any export.
 2. Earlier versions let Compose use the package directory as the project name, often `spinup-local-wp`. New versions default to the app name, or a path-based name if unset. **To manage existing containers**, set `COMPOSE_PROJECT_NAME` to the recorded name in `.env.local` or set `compose.project` in the config. Keep `APP_NAME` for the container prefix. Alternatively, use the old CLI to run `dc down` before switching names. [Docker describes how project names isolate stacks](https://docs.docker.com/compose/how-tos/project-name/).
 3. Review `cloakwp-local config` and `doctor`. Existing `VOLUME_WORDPRESS_PATH`, `VOLUME_LOCAL_PACKAGES_PATH` and `VOLUME_CROSSWIND_PATH` stay relative to the installed package. Config paths take priority and resolve from the project. Migrate all paths before moving the package. Earlier plugin and theme path variables had no corresponding mounts. Use a Compose override for those directories.
 4. Verify the database source. An existing `data/db` under the WordPress directory stays a bind mount. The CLI reads the existing `mysql_upgrade_info` for MariaDB 10.7 or 10.11 when it sees `ibdata1`. An unknown marker requires an explicit matching `database.image`. If the former path lacked a trailing slash, check for a sibling such as `wpdata/db`. Set `database.directory` to that exact location if it holds your data.
-5. Run `cloakwp-local rebuild`, then `cloakwp-local status` and `cloakwp-local wp core version`. Check the home URL and a familiar page. Keep the backup until the content is verified.
+5. Set `proxy.hostname` to the existing Portless name, supply your own [proxy provider](workflows.md#replace-portless) or use `proxy: false` for a separately managed route. Keep the site's existing canonical URLs. Run `cloakwp-local up`, then `cloakwp-local status` and `cloakwp-local wp core version`. Check the home URL and a familiar page. Keep the backup until the content is verified.
 
 To move a 10.7 project to a fresh engine, export the **application database** from the old stack, stop it and restore the export into a separate empty database. Keep the original bind directory intact. Changing an image tag alone can cause MariaDB to open files written by a different version. This CLI performs no database upgrade.
 
@@ -25,6 +25,7 @@ This example assumes the config sits in the WordPress folder. Replace the projec
 ```js
 export default {
   name: "studio",
+  proxy: { hostname: "studio" },
   compose: { project: "spinup-local-wp" },
   wordpress: ".",
   packages: "../packages/composer",
@@ -37,7 +38,7 @@ export default {
 };
 ```
 
-A proxy can forward HTTPS to port 8080. Nginx sends relative redirects for the trailing slash on multisite admin URLs. Configure the canonical home URL and trusted proxy behavior in WordPress as usual.
+Portless forwards `https://studio.localhost` to port 8080. Nginx sends relative redirects for the trailing slash on multisite admin URLs. Configure the canonical home URL and trusted proxy behavior in WordPress as usual.
 
 ## Settings
 
@@ -52,6 +53,10 @@ The usual priority, highest first, is explicit config fields, `config.environmen
 | `corePath`                                          |                                                            | Relative to the web root. Usually `wp` on Bedrock and `.` on classic sites. Use simple directory names.                                                                                                                                         |
 | `packages`, `crosswind`                             | `VOLUME_LOCAL_PACKAGES_PATH`, `VOLUME_CROSSWIND_PATH`      | Optional directories mounted at `/var/www/local-packages` and `/var/www/crosswind`. Detects an existing `packages` directory in the WordPress folder. Legacy setups also check the original Crosswind location. Use `false` to disable a mount. |
 | `multisite`                                         | `MULTISITE`                                                | Enables Nginx subdirectory rewrites. WordPress network setup remains separate.                                                                                                                                                                  |
+| `proxy`, `proxy.hostname`                           | `CLOAKWP_PROXY`, `CLOAKWP_HOSTNAME`                        | [Portless](workflows.md#pick-the-url-first) by default. Set `proxy: false` or `CLOAKWP_PROXY=off` to disable it.                                                                                                                                |
+| `proxy.provider`, `proxy.port`, `proxy.trust`       |                                                            | Custom HTTPS lifecycle, TLS port or Portless CA trust preference.                                                                                                                                                                               |
+| `phpImage`                                          | `CLOAKWP_PHP_IMAGE`                                        | [Automatic image selection](workflows.md#choose-a-php-runtime), `"build"` or an image reference.                                                                                                                                                |
+|                                                     | `CLOAKWP_STATE_DIR`                                        | Private parent for route ownership and [verified snapshots](workflows.md#save-a-restore-point).                                                                                                                                                 |
 | `phpVersion`                                        | `CLOAKWP_PHP_VERSION`                                      | `"8.4"`. Also tested with the 8.3 image build. Other tags need a matching PHP FPM Bookworm base and compatible extensions.                                                                                                                      |
 | `user`                                              |                                                            | Container user or `uid:gid` for CLI commands. Defaults to the image user. `create` records the host UID and GID on Linux.                                                                                                                       |
 | `bind`                                              | `CLOAKWP_BIND`                                             | `127.0.0.1`. An IPv4 address applies to all published ports. [Docker's port publishing guidance](https://docs.docker.com/engine/network/port-publishing/) covers exposure on other interfaces and older engines.                                |
@@ -101,7 +106,7 @@ Use the actual content directory for the site. Configure the application to use 
 A command receives the resolved settings, the original built-in builders and two step constructors. The second argument is the remaining argument array. Return an array of steps, or a promise for one. `compose` uses the configured stack. `exec` invokes a host program with the caller's environment and project directory. Neither runs a shell implicitly.
 
 ```js
-import { defineConfig } from "@cloakwp/spinup-local-wp";
+import { defineConfig } from "@cloakwp/local";
 
 export default defineConfig({
   compose: { files: ["compose.yml"] },
@@ -133,7 +138,7 @@ The planner validates the whole step list before execution. `before` runs once, 
 ## Use the library without a terminal
 
 ```js
-import { createLocal } from "@cloakwp/spinup-local-wp";
+import { createLocal } from "@cloakwp/local";
 
 const local = await createLocal({
   root: "./backend",
@@ -153,6 +158,6 @@ if (checks.every((check) => check.status !== "error")) {
 }
 ```
 
-Pass `config` as a path, object or factory to bypass file discovery. Pass `env` to replace the inherited shell environment. A runner set on `createLocal` takes precedence over one in project config. It receives argv, cwd, environment, stream preferences and the default runner. Return a numeric exit code. Forward stdout to `call.onOutput` when supplied, so diagnostics can identify this project's published ports. Avoid logging the full invocation. The environment can contain credentials.
+Pass `config` as a path, object or factory to bypass file discovery. Pass `env` to replace the inherited shell environment. A runner set on `createLocal` takes precedence over one in project config. It receives argv, cwd, environment, stream preferences and the default runner. Return a numeric exit code. Forward stdout to `call.onOutput` when supplied, so diagnostics and snapshots can read results. Pass `call.stdio` through unchanged. Snapshots use file descriptors to stream SQL. Avoid logging the full invocation. The environment can contain credentials.
 
-`local.run` rejects on execution errors. The CLI preserves nonzero child exit codes and forwards termination signals. `createSite(newDirectory, { port, runner })` starts a new local installation. See [the TypeScript declarations](../lib/index.d.ts) for the complete API.
+`local.run` rejects on execution errors. The CLI preserves nonzero child exit codes and forwards termination signals. `createSite(newDirectory, { hostname, port, proxy, runner })` starts a new local installation. See [the TypeScript declarations](../lib/index.d.ts) for the complete API.

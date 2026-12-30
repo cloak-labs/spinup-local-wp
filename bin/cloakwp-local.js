@@ -13,7 +13,7 @@ Usage
   cloakwp-local [options] <command> [arguments...]
 
 Set up
-  create DIR        Install WordPress in a new folder (optional --port=8081)
+  create DIR        Install WordPress [--hostname=demo | --no-proxy] [--port=8081]
   init              Write a starter config without replacing existing files
   config            Show resolved paths, features and ports without credentials
   doctor            Check mounts, WordPress, Compose and the Docker daemon
@@ -31,13 +31,18 @@ Tools
   wp | wp-debug     Run WP-CLI on the ordinary or Xdebug pool
   php | shell       Run PHP or open a shell in the WordPress container
   composer          Run Composer in a disposable PHP container
+  proxy up|down     Register or release this site's HTTPS route
+  snapshot save NAME       Save a private database snapshot
+  snapshot list            Show snapshots for this project
+  snapshot verify NAME     Test a restore in a temporary database
+  snapshot restore NAME --yes   Verify, back up and replace the database
   dc                Forward raw arguments to Compose (also docker-compose)
 
 Options before the command
   --root DIR        Use a different project directory
   --config FILE     Load a config relative to the project directory
   --dry-run         Show planned steps without running hooks or processes
-  --json            Machine-readable config or doctor output
+  --json            Machine-readable config, doctor or snapshot output
   --help, -h        Show help
   --version, -v     Show the installed version
 
@@ -76,12 +81,14 @@ function init(root, dry) {
   if (dry) return console.log("Would create " + file);
   fs.writeFileSync(
     file,
-    `/** @satisfies {import("@cloakwp/spinup-local-wp").LocalConfig} */
+    `/** @satisfies {import("@cloakwp/local").LocalConfig} */
 export default {
   // Paths are relative to this project. Uncomment only what you want to change.
   // wordpress: ".",
   // documentRoot: "web",
   // ports: { http: 8081 },
+  // proxy: { hostname: "my-site" },
+  // phpImage: "auto",
   // features: { debug: true, mail: true, admin: true },
   // compose: { overrides: ["compose.local.yml"] },
   commands: {
@@ -100,6 +107,9 @@ function printConfig({ settings: s, commands }) {
   console.log("Project   " + s.name + " (Compose project " + s.project + ")");
   console.log("Config    " + (s.file ?? "defaults"));
   console.log("Root      " + s.root);
+  console.log(
+    "Site      " + s.url + (s.proxy ? " (" + s.proxy.provider + ")" : ""),
+  );
   if (s.bundled) {
     console.log("Web root  " + path.join(s.wordpress, s.documentRoot));
     console.log(
@@ -117,6 +127,7 @@ function printConfig({ settings: s, commands }) {
         (s.database.directory ?? "project volume") +
         ")",
     );
+    console.log("PHP image " + (s.phpImage.reference ?? "local build"));
     console.log("HTTP      http://" + s.bind + ":" + s.ports.http);
     if (s.ports.database)
       console.log("Database  " + s.bind + ":" + s.ports.database);
@@ -146,13 +157,27 @@ async function main() {
     throw Error("Place CloakWP Local options before " + command + ".");
   const dry = flags["dry-run"];
   if (command === "create") {
-    if (
-      flags.config ||
-      !args[0] ||
-      args.length > 2 ||
-      (args[1] && !/^--port=\d+$/.test(args[1]))
-    )
-      throw Error("Usage: cloakwp-local create DIR [--port=8081]");
+    const options = {};
+    const usage =
+      "Usage: cloakwp-local create DIR [--port=8081] [--hostname=demo | --no-proxy]";
+    if (flags.config || !args[0] || args[0].startsWith("-")) throw Error(usage);
+    for (const flag of args.slice(1)) {
+      if (/^--port=\d+$/.test(flag) && options.port === undefined)
+        options.port = Number(flag.slice(7));
+      else if (
+        flag === "--no-proxy" &&
+        options.proxy === undefined &&
+        !options.hostname
+      )
+        options.proxy = false;
+      else if (
+        flag.startsWith("--hostname=") &&
+        options.proxy !== false &&
+        options.hostname === undefined
+      )
+        options.hostname = flag.slice(11);
+      else throw Error(usage);
+    }
     const target = path.resolve(flags.root ?? ".", args[0]);
     if (dry)
       return console.log(
@@ -160,9 +185,7 @@ async function main() {
           target +
           ", start Docker services, download core and install WordPress.",
       );
-    const { url } = await createSite(target, {
-      port: args[1] ? Number(args[1].slice(7)) : undefined,
-    });
+    const { url } = await createSite(target, options);
     return console.log(
       "Sign in as admin at " +
         url +
@@ -198,7 +221,49 @@ async function main() {
       settings: local.settings,
       steps: await local.plan(command, args),
     });
-  await local.run(command, args);
+  const result = await local.run(command, args);
+  if (result !== undefined) {
+    if (flags.json) return json(result);
+    if (Array.isArray(result)) {
+      if (!result.length) console.log("No snapshots saved for this project.");
+      for (const entry of result)
+        console.log(
+          entry.name +
+            "  " +
+            entry.created +
+            "  " +
+            entry.tables.length +
+            " tables  " +
+            entry.bytes +
+            " bytes",
+        );
+    } else if (result.restored)
+      console.log(
+        "Verified and restored " +
+          result.restored +
+          "." +
+          (result.backup
+            ? " Previous database saved as " + result.backup + "."
+            : ""),
+      );
+    else if (result.verified)
+      console.log("Verified " + result.name + " in a temporary database.");
+    else
+      console.log(
+        "Saved " +
+          result.name +
+          " (" +
+          result.tables.length +
+          " tables) in " +
+          path.join(local.settings.stateDirectory, "snapshots", result.name),
+      );
+  }
+  if (
+    ["up", "start", "rebuild", "restart"].includes(command) &&
+    local.settings.bundled &&
+    !args.length
+  )
+    console.log("Site      " + local.settings.url);
 }
 
 main().catch((error) => {

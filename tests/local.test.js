@@ -276,7 +276,7 @@ test("tool wrappers respect TTY, debugging and UID preferences", async (t) => {
     config: { user: "501:20", features: { debug: false } },
   };
   const local = await createLocal(options);
-  assert.deepEqual((await local.plan("composer", ["install"]))[0].compose, [
+  assert.deepEqual((await local.plan("composer", ["install"])).at(-1).compose, [
     "run",
     "--rm",
     "-T",
@@ -357,6 +357,7 @@ test("create provisions a fresh private setup and never overwrites a project", a
   const root = path.join(folder(t), "new");
   const calls = [];
   const result = await createSite(root, {
+    proxy: false,
     runner: ({ argv }) => {
       calls.push(argv);
       return 0;
@@ -386,7 +387,7 @@ test("doctor distinguishes its running services from a conflicting host port", a
   const local = await createLocal({
     root,
     env: {},
-    config: { ports: { http }, features: { mail: false } },
+    config: { proxy: false, ports: { http }, features: { mail: false } },
     runner: ({ onOutput }) => {
       onOutput?.(ps);
       return 0;
@@ -411,9 +412,11 @@ test("rebuild includes the one-off Composer image and down handles disabled prof
   assert.deepEqual(await local.plan("rebuild"), [
     { compose: ["build", "composer"] },
     { compose: ["up", "-d", "--wait", "--build", "--force-recreate"] },
+    { proxy: "up" },
   ]);
   assert.deepEqual(await local.plan("down"), [
     { compose: ["--profile", "*", "down"] },
+    { proxy: "down" },
   ]);
 });
 
