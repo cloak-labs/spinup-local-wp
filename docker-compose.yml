@@ -15,6 +15,7 @@ services:
       - "MULTISITE=${MULTISITE:-0}"
     depends_on:
       - wordpress
+      - wordpress-debug
     restart: always
     logging:
       driver: ${DOCKER_LOGGING_DRIVER_NGINX:-none}
@@ -55,6 +56,14 @@ services:
     restart: always
     logging:
       driver: ${DOCKER_LOGGING_DRIVER_WP:-none}
+
+  wordpress-debug:
+    extends:
+      service: wordpress
+    container_name: ${APP_NAME}-wordpress-debug
+    volumes:
+      - ./config/debug.ini:/usr/local/etc/php/conf.d/zzz-debug.ini:ro
+      - ./config/fpm/debug.conf:/usr/local/etc/php-fpm.d/zzz-debug.conf:ro
 
   phpmyadmin:
     image: phpmyadmin/phpmyadmin
