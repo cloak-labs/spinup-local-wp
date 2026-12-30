@@ -254,7 +254,7 @@ test("doctor reports missing mounts and engine, up leaves no unexpected director
   const local = await createLocal({
     root,
     env: {},
-    config: { wordpress: "absent" },
+    config: { wordpress: "absent", proxy: false },
     runner: () => {
       throw Object.assign(Error("unavailable"), { code: "ENOENT" });
     },

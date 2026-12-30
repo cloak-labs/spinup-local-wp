@@ -26,6 +26,15 @@ test("Portless is the default, with explicit HTTP and custom stack escape hatche
   const local = await createLocal({ ...opts, config: { name: "my_site" } });
   assert.equal(local.settings.url, "https://my-site.localhost");
   assert.equal(local.settings.proxy.provider, "portless");
+  if (Number(process.versions.node.split(".")[0]) < 24) {
+    await assert.rejects(local.run("proxy", ["up"]), /Node 24/);
+    assert.ok(
+      (await local.doctor()).some(
+        (check) =>
+          check.name === "HTTPS (portless)" && check.status === "error",
+      ),
+    );
+  }
   assert.deepEqual((await local.plan("up")).at(-1), { proxy: "up" });
   assert.deepEqual(await local.plan("stop", ["wordpress"]), [
     { compose: ["stop", "wordpress"] },
