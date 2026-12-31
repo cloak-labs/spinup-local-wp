@@ -97,6 +97,12 @@ test("incomplete captures and unexpected filenames never yield a partial report"
     capture(engine(gzipSync(example).subarray(0, -5)), settings, filename),
     /unexpected end/i,
   );
+  // Older installations used one filename per worker. Reloading PHP alone
+  // cannot restore file mounts replaced by an npm upgrade.
+  await assert.rejects(
+    capture(null, settings, "/tmp/cachegrind.out.4"),
+    /cloakwp-local down.*cloakwp-local up/,
+  );
   for (const name of [
     "/tmp/cachegrind.out.4.gz",
     filename + ";id",

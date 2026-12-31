@@ -52,6 +52,20 @@ With a linked workspace dependency, use `pnpm exec cloakwp-local` after installi
 
 If you don't have a WordPress project yet, [create a fresh site](#create-a-fresh-site).
 
+### Upgrade an existing installation
+
+If your site is running, bring it down **before** updating the package. Docker mounts configuration files directly from the installed package. A package manager can replace those files during an upgrade, leaving the running containers with stale mounts.
+
+```sh
+npx cloakwp-local down
+npm install --save-dev @cloakwp/local@latest
+npx cloakwp-local up
+```
+
+If you already upgraded with the site running, run `down` and then `up` to mount the new files. Leave off `--volumes` to keep your database. Use `reload` for changes to an existing PHP configuration file.
+
+When upgrading from 0.3.1, replace `spinup-local-wp` with `cloakwp-local` in scripts. Use `up` for `start`, `status` for `ps` and `dc` for `compose` or `docker-compose`.
+
 ## Start an existing site
 
 Run these commands from the project root. For a site in a subfolder, include the path in each command, as in `npx cloakwp-local --root backend config`.
@@ -204,7 +218,7 @@ For WP-CLI, try `npx cloakwp-local wp-debug option get home`. This runs just tha
 
 ### Profile a slow page
 
-Run a single GET against a running project with debugging enabled. If you upgraded Local with the containers running, run `npx cloakwp-local reload` once so the debug pool picks up the unique profile filenames.
+Run a single GET against a running project with debugging enabled. If you just upgraded Local, [recreate the containers](#upgrade-an-existing-installation) so the debug pool uses the new profile filenames.
 
 ```sh
 npx cloakwp-local --json profile /wp-json/wp/v2/pages/42
