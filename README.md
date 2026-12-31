@@ -222,6 +222,18 @@ The listener defaults to `127.0.0.1:9003`. If the port is busy, stop your IDE li
 
 Both commands return JSON with `schemaVersion: 1`, cap the HTTP response at 32 MiB and accept `--timeout MS` (default 30000, maximum 120000). The Node API supports `local.run("profile", ["/"])` with the usual command hooks. An adapter can call `local.diagnose("profile", ["/"], { headers, validate, signal })` directly to pass credentials in memory and validate the HTTP body. The same API accepts `"probe"`.
 
+### Step through one request with an agent
+
+Use the optional MCP server when the next breakpoint depends on what the agent sees while PHP is paused. For a known line or a count, use `probe`.
+
+```sh
+npm install --save-dev @modelcontextprotocol/sdk@^1.32.2 zod@^4.6.7
+npx cloakwp-local xdebug-mcp --print-config
+npx cloakwp-local xdebug-mcp --print-config=codex
+```
+
+The commands print a JSON entry or a Codex TOML section for your current checkout. Choose one and add it to your trusted project's MCP settings. Nothing registers automatically. See [interactive debugging](docs/xdebug-mcp.md) for the tools, a walkthrough and the limits on what the agent can read.
+
 ## If something goes wrong
 
 Run these in the site folder. For the demo, either enter `demo` or use `--root demo` before each command.

@@ -42,7 +42,7 @@ jobs:
           docker build -t cloakwp-local-test .
           ref=$(node -p '"ghcr.io/cloak-labs/cloakwp-local-php:" + require("./package.json").version + "-php8.4"')
           docker tag cloakwp-local-test "$ref"
-          CLOAKWP_TEST_IMAGE=cloakwp-local-test CLOAKWP_TEST_INSTALL=1 npm test
+          CLOAKWP_TEST_IMAGE=cloakwp-local-test CLOAKWP_TEST_INSTALL=1 CLOAKWP_TEST_DBGP=1 npm test
       - name: Check the installed CLI and Node API
         run: |
           archive="$PWD/$(npm pack --silent)"
