@@ -27,11 +27,11 @@ The original wrapper had one feature worth keeping intact. Developers could pass
 
 **Database ownership.** A project volume keeps new data out of the source tree. Existing bind mounts stay in place. An unrecognized data format needs an explicit image selection. A fresh site gets new local passwords and salts and an isolated public directory. Existing checkouts retain their own configuration, install process and content. There is no automatic database reset.
 
-**Runtime.** Ordinary requests use the optimized PHP pool introduced in [the separate runtime change](https://github.com/cloak-labs/spinup-local-wp/pull/2). Nginx routes Xdebug triggers to an optional service. The health check inspects the listening socket so an idle debugger can release its workers. The mail service retains its existing DNS name. A prebuilt Mailpit binary supplies the sendmail client, removing a Go toolchain build from the Dockerfile.
+**Runtime.** Ordinary requests use the optimized PHP pool introduced in [the separate runtime change](https://github.com/cloak-labs/cloakwp-local/pull/2). Nginx routes Xdebug triggers to an optional service. The health check inspects the listening socket so an idle debugger can release its workers. The mail service retains its existing DNS name. A prebuilt Mailpit binary supplies the sendmail client, removing a Go toolchain build from the Dockerfile.
 
 ## Why change the npm name now?
 
-`@cloakwp/local` matches the CLI, documentation and Node API. The published `@cloakwp/spinup-local-wp` stays available at its existing version. Both command names ship in the new package, so switching the dependency and rewriting project scripts can happen separately. Keeping the repository URL and checkout folder stable also preserves existing Git remotes and legacy relative mounts.
+`@cloakwp/local` matches the CLI, documentation and Node API. The published `@cloakwp/spinup-local-wp` stays available at its existing version. Both command names ship in the new package, so switching the dependency and rewriting project scripts can happen separately. The repository now lives at [cloak-labs/cloakwp-local](https://github.com/cloak-labs/cloakwp-local). Existing checkouts can update their Git remote and keep the same directory so relative mounts still resolve.
 
 ## Where control changes hands
 

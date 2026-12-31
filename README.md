@@ -15,7 +15,7 @@ npm install --save-dev @cloakwp/local
 npx cloakwp-local --help
 ```
 
-With a linked workspace dependency, use `pnpm exec cloakwp-local` after installing workspace dependencies. For a direct checkout, call `node /path/to/spinup-local-wp/bin/cloakwp-local.js` from your WordPress project.
+With a linked workspace dependency, use `pnpm exec cloakwp-local` after installing workspace dependencies. For a direct checkout, call `node /path/to/cloakwp-local/bin/cloakwp-local.js` from your WordPress project.
 
 ## Start an existing site
 
