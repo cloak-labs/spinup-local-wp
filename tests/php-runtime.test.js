@@ -44,10 +44,17 @@ async function stack(t, linux = false, overrides = {}) {
     }
   });
   const web = path.join(root, overrides.documentRoot ?? "public");
-  mkdirSync(path.join(web, "wp/wp-admin"), { recursive: true });
+  const core = path.join(web, overrides.documentRoot === "." ? "." : "wp");
+  mkdirSync(path.join(core, "wp-admin"), { recursive: true });
   const fixture = path.join(__dirname, "fixtures/index.php");
   copyFileSync(fixture, path.join(web, "index.php"));
-  copyFileSync(fixture, path.join(web, "wp/wp-admin/index.php"));
+  copyFileSync(fixture, path.join(core, "wp-admin/index.php"));
+  const scripts = path.join(core, "wp-includes/js/dist/vendor");
+  mkdirSync(scripts, { recursive: true });
+  writeFileSync(path.join(scripts, "react.min.js"), "window.React = {};");
+  writeFileSync(path.join(scripts, "private.json"), "private");
+  mkdirSync(path.join(web, "vendor"));
+  writeFileSync(path.join(web, "vendor/private.js"), "private");
   writeFileSync(path.join(web, ".env"), "private");
   writeFileSync(path.join(web, "auth.json"), "private");
   const config = {
@@ -88,6 +95,25 @@ async function stack(t, linux = false, overrides = {}) {
     await local.run("dc", args);
     return output;
   };
+}
+
+async function checkEditorAssets(host, core) {
+  const base = "http://" + host;
+  const scripts = "/wp-includes/js/dist/vendor";
+  for (const prefix of [core, "/site"]) {
+    const url = base + prefix + scripts + "/react.min.js?ver=18.3.1.1";
+    const response = await fetch(url);
+    assert.equal(response.status, 200, url);
+    assert.match(response.headers.get("content-type"), /javascript/);
+    assert.equal(await response.text(), "window.React = {};");
+  }
+  for (const file of [
+    "/vendor/private.js",
+    "/site" + scripts + "/private.json",
+    "/site" + scripts + "/missing.js",
+  ]) {
+    assert.equal((await fetch(base + file)).status, 404, file);
+  }
 }
 
 for (const linux of [false, true]) {
@@ -196,6 +222,7 @@ test(
     }
     await check("/", normal);
     await check("/site/wp-admin/", normal);
+    await checkEditorAssets(host, "/wp");
     const redirect = await fetch("http://" + host + "/site/wp-admin", {
       redirect: "manual",
     });
@@ -257,5 +284,6 @@ test(
     const response = await fetch("http://" + host + "/?XDEBUG_SESSION=editor");
     assert.equal(response.status, 200);
     assert.deepEqual((await response.json()).modes, []);
+    await checkEditorAssets(host, "");
   },
 );
