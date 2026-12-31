@@ -1,4 +1,4 @@
-# HTTPS, PHP images and database snapshots
+# HTTPS, PHP images, snapshots and migrations
 
 ## Pick the URL first
 
@@ -21,7 +21,9 @@ export default {
 3. The proxy sends HTTP to Nginx. Nginx translates `X-Forwarded-Proto: https` to FastCGI `HTTPS=on` so [WordPress detects TLS](https://developer.wordpress.org/advanced-administration/security/https/). Keep the upstream on loopback. Any client that can reach the upstream directly can supply that header.
 4. Full-stack `stop` and `down` release the static route if Local recorded ownership and the hostname, state directory and port still match. Local leaves the shared proxy and CA running. `restart` and `rebuild` reattach the route. Targeted operations like `stop mysql` and raw `dc` calls leave routing alone.
 
-Run `cloakwp-local proxy down` **before** editing a hostname or port, then `cloakwp-local proxy up` to register the new route. If an alias conflicts, change the project's name or release its old route in the owning project. Avoid forcing a shared alias. Portless identifies static routes by hostname and port, so it cannot distinguish a manually recreated identical alias.
+Run `cloakwp-local proxy down` **before** editing the hostname or HTTP port. After editing, use `cloakwp-local up` to apply port changes and register the route. If only the hostname changed, `cloakwp-local proxy up` is enough. If another project owns the alias, choose a different `proxy.hostname`. Keep the Compose project name so the site keeps its database volume.
+
+Avoid forcing a shared alias. Portless identifies static routes by hostname and port, so it cannot distinguish a manually recreated identical alias.
 
 For HTTP only, set `proxy: false` or use `create demo --no-proxy`. This works on Node 20 and when optional npm dependencies are omitted. `CLOAKWP_PROXY=off` sets the default when the project hasn't selected a proxy. A replacement stack supplied with `compose.files` opts in by setting `proxy` explicitly.
 
@@ -75,7 +77,7 @@ The automatic reference is `ghcr.io/cloak-labs/cloakwp-local-php:<package-versio
 
 ### Release procedure
 
-A matching `v<package-version>` Git tag runs the [image workflow](../.github/workflows/php-images.yml). It builds PHP 8.3 and 8.4 on separate [native Linux runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners), checks the interpreter, MySQL extension, Imagick, WP-CLI and Composer, then assembles both manifest lists. Pull requests build and test changes to the runtime without uploading images.
+A matching `v<package-version>` Git tag runs the [image workflow](https://github.com/cloak-labs/cloakwp-local/blob/main/.github/workflows/php-images.yml). It builds PHP 8.3 and 8.4 on separate [native Linux runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners), checks the interpreter, MySQL extension, Imagick, WP-CLI and Composer, then assembles both manifest lists. Pull requests build and test changes to the runtime without uploading images.
 
 For the first release, check [GHCR package visibility](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) and test an anonymous pull of both tags before publishing the npm package. Use a new package version for refreshed PHP base layers or extensions. Consumers who require immutable selection can set `phpImage` to an approved digest.
 
@@ -106,3 +108,45 @@ Local uses a socket inside the project's `mysql` service and checks the running 
 Snapshots live under `~/.cloakwp-local/<project-id>/snapshots` by default. `cloakwp-local --json config` reports `settings.stateDirectory`. The identifier derives from the real project path and Compose project name. Use `CLOAKWP_STATE_DIR` for a different private parent outside the document root. Changing the parent, moving the project or renaming the Compose project changes where Local looks for snapshots and proxy ownership.
 
 SQL files contain private, unencrypted data. Use only trusted local snapshots. Keep them out of Git. Local keeps them across `down --volumes` and never prunes them automatically. To remove a snapshot, confirm the project and delete only its named folder. If an interrupted process leaves a `.busy` directory, first check that no operation is running and inspect any temporary MariaDB schemas before removing the empty lock directory.
+
+## Move a site between environments
+
+Use a [snapshot](#save-a-restore-point) to undo changes in the same local database. To refresh your local site with content from staging, use [wp-teleport](https://github.com/cloak-labs/wp-teleport). You'll need SSH access to staging and WP-CLI on the server.
+
+Install the separate `teleport` CLI with Go 1.25 or newer. Make sure Go's binary directory is on your `PATH` and check [wp-teleport's requirements](https://github.com/cloak-labs/wp-teleport#install) for the file transfer tools.
+
+```sh
+go install github.com/cloak-labs/wp-teleport/cmd/teleport@latest
+```
+
+With the local site running, find its WordPress container name.
+
+```sh
+npx cloakwp-local dc ps --format '{{.Name}}' wordpress
+```
+
+Put that name in `teleport.yml` in the project root. Replace `shop-wordpress` below, then set the SSH host and WordPress path for staging. The local path is the directory inside the container where WP-CLI can find WordPress. Sites created with `cloakwp-local create` use `/var/www/html/public`.
+
+```yaml
+environments:
+  local:
+    docker: shop-wordpress
+    path: /var/www/html/public
+  staging:
+    ssh: staging
+    path: ~/public_html
+    protected: true
+```
+
+Check the local address and preview the transfer. The first environment in `diff` is the source.
+
+```sh
+teleport wp local -- option get home
+teleport diff staging local
+```
+
+The preview lists the tables, URL replacements and files that would change. Back up any local work you want to keep, including uploads. When you're ready to replace local content, `teleport pull staging --verify` copies the database and uploads and checks the result. [Teleport's rollback](https://github.com/cloak-labs/wp-teleport#commands) restores database tables only.
+
+### Large media libraries
+
+If your team already stores uploads in Cloudflare R2 or S3-compatible storage, [CloakWP Media Offload](https://github.com/cloak-labs/cloakwp-media-offload#use-multiple-environments) can save you from copying the whole library to each developer's computer. Give each environment its own write prefix. Once you've checked that existing images load locally, preview a database-only transfer with `teleport diff staging local --db`.
