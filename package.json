@@ -1,6 +1,6 @@
 {
   "name": "@cloakwp/local",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "CloakWP Local runs WordPress, Bedrock and multisite projects with Docker Compose. Includes a CLI and an extensible Node API.",
   "license": "LGPL-3.0-only",
   "bin": {
@@ -9,7 +9,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/cloak-labs/spinup-local-wp.git"
+    "url": "git+https://github.com/cloak-labs/cloakwp-local.git"
   },
   "keywords": [
     "wordpress",
@@ -22,9 +22,9 @@
   ],
   "author": "CloakWP",
   "bugs": {
-    "url": "https://github.com/cloak-labs/spinup-local-wp/issues"
+    "url": "https://github.com/cloak-labs/cloakwp-local/issues"
   },
-  "homepage": "https://github.com/cloak-labs/spinup-local-wp#readme",
+  "homepage": "https://github.com/cloak-labs/cloakwp-local#readme",
   "dependencies": {
     "dotenv": "^16.3.1",
     "yargs": "^17.7.2"
