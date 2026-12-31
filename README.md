@@ -1,10 +1,18 @@
 # CloakWP Local
 
-Run a real WordPress checkout with Docker Compose. Keep your files on the host, run WP-CLI and Composer with the site's PHP version, and catch outgoing mail in a local inbox. The CLI understands classic WordPress, Bedrock, CloakWP Bedrock and subdirectory multisite.
+A client asks for a five-minute change to a WordPress site you built last year. You know exactly which file to edit. Now, how did you get that site running on your laptop?
 
-The new package is `@cloakwp/local`. It includes the `cloakwp-local` and `spinup-local-wp` commands. The original `@cloakwp/spinup-local-wp` remains available for existing projects. **Upgrading a running project?** [Check the Compose project name and database path first](docs/configuration.md#upgrade-from-spinup-local-wp).
+We built CloakWP Local so you can keep the answer in the project. Pick the PHP version, give the site an address like `https://shop.localhost` and commit the setup alongside your code. The next time you work on that site, run `npx cloakwp-local up`. Anyone else on your team can use the same setup with their own copy of the database.
+
+And if that quick change turns into a plugin update, [take a snapshot of your local database](#before-trying-a-plugin-or-database-change) first. You can roll back your code in Git and restore the database to the same point, even if the plugin changed the way it stores your content.
+
+You can [start with a site you already have](#start-an-existing-site) or [create a fresh one](#create-a-fresh-site). If your team already has a way of handling local URLs or a script you run every time you start a site, [you can keep using it](#change-a-project-default).
 
 ## Install CloakWP Local
+
+CloakWP Local runs classic WordPress, Bedrock, CloakWP Bedrock and subdirectory multisite with Docker Compose. Edit files on your computer, run WP-CLI and Composer with the site's PHP version, and check PHP mail in a local inbox.
+
+**Coming from Spinup Local WP?** [Check the Compose project name and database path first](docs/configuration.md#upgrade-from-spinup-local-wp). The original `@cloakwp/spinup-local-wp` package remains available. Its successor, `@cloakwp/local`, includes both `cloakwp-local` and `spinup-local-wp`.
 
 Use Node 24 or newer for the default Portless HTTPS setup, Docker Engine 25 or newer and a recent Compose plugin. On Node 20 or 22, use HTTP or your own proxy provider. The stack uses [health check start intervals](https://docs.docker.com/reference/dockerfile/#healthcheck), profiles and `up --wait`. You can use Docker Desktop or a local Linux engine. The containers supply PHP, Composer and WP-CLI.
 
