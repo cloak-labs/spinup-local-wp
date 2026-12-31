@@ -21,7 +21,9 @@ export default {
 3. The proxy sends HTTP to Nginx. Nginx translates `X-Forwarded-Proto: https` to FastCGI `HTTPS=on` so [WordPress detects TLS](https://developer.wordpress.org/advanced-administration/security/https/). Keep the upstream on loopback. Any client that can reach the upstream directly can supply that header.
 4. Full-stack `stop` and `down` release the static route if Local recorded ownership and the hostname, state directory and port still match. Local leaves the shared proxy and CA running. `restart` and `rebuild` reattach the route. Targeted operations like `stop mysql` and raw `dc` calls leave routing alone.
 
-Run `cloakwp-local proxy down` **before** editing a hostname or port, then `cloakwp-local proxy up` to register the new route. If an alias conflicts, change the project's name or release its old route in the owning project. Avoid forcing a shared alias. Portless identifies static routes by hostname and port, so it cannot distinguish a manually recreated identical alias.
+Run `cloakwp-local proxy down` **before** editing the hostname or HTTP port. After editing, use `cloakwp-local up` to apply port changes and register the route. If only the hostname changed, `cloakwp-local proxy up` is enough. If another project owns the alias, choose a different `proxy.hostname`. Keep the Compose project name so the site keeps its database volume.
+
+Avoid forcing a shared alias. Portless identifies static routes by hostname and port, so it cannot distinguish a manually recreated identical alias.
 
 For HTTP only, set `proxy: false` or use `create demo --no-proxy`. This works on Node 20 and when optional npm dependencies are omitted. `CLOAKWP_PROXY=off` sets the default when the project hasn't selected a proxy. A replacement stack supplied with `compose.files` opts in by setting `proxy` explicitly.
 
@@ -75,7 +77,7 @@ The automatic reference is `ghcr.io/cloak-labs/cloakwp-local-php:<package-versio
 
 ### Release procedure
 
-A matching `v<package-version>` Git tag runs the [image workflow](../.github/workflows/php-images.yml). It builds PHP 8.3 and 8.4 on separate [native Linux runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners), checks the interpreter, MySQL extension, Imagick, WP-CLI and Composer, then assembles both manifest lists. Pull requests build and test changes to the runtime without uploading images.
+A matching `v<package-version>` Git tag runs the [image workflow](https://github.com/cloak-labs/cloakwp-local/blob/main/.github/workflows/php-images.yml). It builds PHP 8.3 and 8.4 on separate [native Linux runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners), checks the interpreter, MySQL extension, Imagick, WP-CLI and Composer, then assembles both manifest lists. Pull requests build and test changes to the runtime without uploading images.
 
 For the first release, check [GHCR package visibility](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) and test an anonymous pull of both tags before publishing the npm package. Use a new package version for refreshed PHP base layers or extensions. Consumers who require immutable selection can set `phpImage` to an approved digest.
 

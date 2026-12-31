@@ -6,6 +6,117 @@ The CLI checks the root for one `cloakwp.local.mjs`, `.cjs`, `.js` or `.json` fi
 
 **Load only trusted projects.** A JavaScript config and its command builders run as your user, including during inspection and dry runs. Put side effects in steps or hooks. Dry runs show the actual arguments of each planned step. Keep secrets out of arguments and avoid sharing the output of raw `dc config`, which expands Compose variables.
 
+[Connect an existing site](#connect-an-existing-site) · [Share defaults](#share-defaults-across-sites) · [Apply changes](#apply-your-changes) · [All settings](#settings) · [Compose](#extend-the-stack) · [Commands and hooks](#build-or-replace-commands) · [Node API](#use-the-library-without-a-terminal)
+
+## Connect an existing site
+
+Run `npx cloakwp-local config` from the checkout. If you're moving from Spinup Local WP, [identify the original database first](#upgrade-from-spinup-local-wp).
+
+### Check the paths
+
+`wordpress` is the folder mounted at `/var/www/html`. It defaults to the project root. `documentRoot` is the public directory inside that folder. `corePath` leads from the public directory to the one containing `wp-settings.php`.
+
+| Location of `wp-settings.php` relative to `wordpress` | `documentRoot` | `corePath` |
+| ----------------------------------------------------- | -------------- | ---------- |
+| `wp-settings.php`                                     | `"."`          | `"."`      |
+| `public/wp-settings.php`                              | `"public"`     | `"."`      |
+| `web/wp/wp-settings.php` (Bedrock)                    | `"web"`        | `"wp"`     |
+| `public/wp/wp-settings.php` (CloakWP Bedrock)         | `"public"`     | `"wp"`     |
+
+The CLI detects common layouts. Set these fields in `cloakwp.local.mjs` if the **Web root** or **Core** line points to the wrong folder. For an existing subdirectory network, set `multisite: true` to enable the Nginx rewrites. Keep the network settings in WordPress.
+
+### Match WordPress to MariaDB
+
+For a **new local database**, put the following values in a Git-ignored `.env.local` in the project root. Replace both password placeholders before the first start. If the database already exists, use its current credentials.
+
+```dotenv
+DB_HOST=mysql
+DB_NAME=wordpress
+DB_USER=wordpress
+DB_PASSWORD=replace-with-a-local-password
+DB_ROOT_PASSWORD=replace-with-a-different-password
+```
+
+CloakWP Local uses these values to initialize MariaDB. WordPress still needs its own local settings. Match the first four values in your local `wp-config.php` or the environment file your application reads. Keep the root password out of the WordPress config. The database lives at `mysql:3306` inside Docker, even if you publish a different port on your computer.
+
+Use the **Site** URL from `config` as the local home URL. If core lives in a subdirectory, include it in the site URL. For example, a [Bedrock project](https://github.com/roots/bedrock/blob/master/.env.example) might use `WP_HOME=https://shop.localhost` and `WP_SITEURL=https://shop.localhost/wp`. CloakWP Local doesn't rewrite URLs in your content.
+
+### Load the database
+
+Once `npx cloakwp-local up` finishes, confirm that WordPress points at the **local** `mysql` service. Check the [database name](https://developer.wordpress.org/cli/commands/db/query/) with `npx cloakwp-local wp db query 'SELECT DATABASE()'` before writing anything.
+
+- **Already populated?** Skip the import. Run `npx cloakwp-local wp core is-installed` and check `npx cloakwp-local wp option get home`.
+- **Empty database and a trusted SQL export?** [Import the SQL](https://developer.wordpress.org/cli/commands/db/import/) from the host with `npx cloakwp-local wp db import - < /path/to/site.sql`. Use a dump of the site's tables only. The import can replace existing data. Keep the dump outside the web root and copy any uploads separately.
+- **Empty database and no export?** Open the local URL to run the WordPress installer, or follow your project's setup script.
+
+A [CloakWP Local snapshot](workflows.md#save-a-restore-point) is a restore point for its original project. Use a regular SQL export to move data between projects.
+
+## Share defaults across sites
+
+Keep team settings in a shared module or an internal npm package. For example, two projects in the same workspace can import `../shared/wordpress.mjs`.
+
+```js
+// shared/wordpress.mjs
+export default {
+  phpVersion: "8.4",
+  features: { mail: true, admin: false },
+  commands: {
+    health: ({ defaults }) => defaults.wp(["core", "is-installed"]),
+  },
+};
+```
+
+One site can use PHP 8.3 and enable phpMyAdmin while keeping the shared mail setting and `health` command.
+
+```js
+// shop/cloakwp.local.mjs
+import team from "../shared/wordpress.mjs";
+
+export default {
+  ...team,
+  phpVersion: "8.3",
+  features: { ...team.features, admin: true },
+};
+```
+
+JavaScript spreads copy one level at a time. Spread `team.features` or `team.commands` inside that field to keep the entries you aren't changing. From `shop`, preview the new command with `npx cloakwp-local --dry-run health`.
+
+### Personal settings and parallel sites
+
+Leave machine-specific values out of the shared config. For example, if another site already uses the default ports, put these values in `shop/.env.local` and keep that file out of Git.
+
+```dotenv
+CLOAKWP_HOSTNAME=shop
+NGINX_HOST_PORT=8085
+MAIL_HOST_PORT=8026
+SMTP_HOST_PORT=1026
+PHPMYADMIN_HOST_PORT=8083
+```
+
+Give each running site its own hostname and ports for enabled services. The default project name already distinguishes checkouts. If you set `name` or `compose.project` yourself, keep them unique too. Changing the Compose project on an existing site selects a different named volume.
+
+If your edits have no effect, check for an explicit field in the project config. For example, `ports.http` wins over `NGINX_HOST_PORT`. You can also use a separate file with `npx cloakwp-local --config my.local.mjs config`. That file replaces the discovered config, so import the original settings if you want to keep them.
+
+### Switch from JSON to JavaScript
+
+`create` saves the site's name, Compose project, ports and paths in `cloakwp.local.json`. Edit that file directly for simple settings. To add imports or commands, convert the same file.
+
+1. Run `npx cloakwp-local config` and note the project name and database.
+2. Rename `cloakwp.local.json` to `cloakwp.local.mjs`. Change the first line from `{` to `export default {` and keep all the generated fields.
+3. Run `npx cloakwp-local config` again. Check that the project and database match before starting the site. Only one `cloakwp.local.*` file should remain.
+
+## Apply your changes
+
+Run commands from the project root. Use `npx cloakwp-local config` to see what the CLI picked up and `npx cloakwp-local doctor` to check paths, ports and Docker.
+
+| What changed                       | What to do                                                                                                                                                                                                           |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Commands or hooks                  | The next CLI invocation reads the changes. Preview the steps with `npx cloakwp-local --dry-run up`. Hooks only run during execution.                                                                                 |
+| Hostname or HTTP port              | Before editing, run `npx cloakwp-local proxy down` if you use Portless. Update the config, run `npx cloakwp-local up` and check the WordPress URLs.                                                                  |
+| Ports, mounts or services          | Run `npx cloakwp-local up` to apply the config. Before disabling a service, run `npx cloakwp-local down` with the original config. Omit `--volumes` to keep your database.                                           |
+| PHP version or image               | For a [prebuilt image](workflows.md#choose-a-php-runtime), run `npx cloakwp-local up`. For a local Dockerfile change, use `phpImage: "build"` and run `npx cloakwp-local rebuild`. Check `npx cloakwp-local php -v`. |
+| PHP settings in a mounted ini file | Run `npx cloakwp-local reload` to reload both enabled PHP pools.                                                                                                                                                     |
+
 ## Upgrade from Spinup Local WP
 
 Existing installs can keep using `@cloakwp/spinup-local-wp` at their current version. To upgrade, replace that dependency with `@cloakwp/local` and update any package imports. Avoid installing both together because they provide the same `spinup-local-wp` executable. The new package also ships `cloakwp-local` and accepts `dc` and `docker-compose`. Follow these steps before starting an existing checkout with the new version.
