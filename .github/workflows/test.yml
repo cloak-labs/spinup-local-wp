@@ -42,12 +42,12 @@ jobs:
           docker build -t cloakwp-local-test .
           ref=$(node -p '"ghcr.io/cloak-labs/cloakwp-local-php:" + require("./package.json").version + "-php8.4"')
           docker tag cloakwp-local-test "$ref"
-          SPINUP_TEST_IMAGE=cloakwp-local-test CLOAKWP_TEST_INSTALL=1 npm test
-      - name: Check both installed commands
+          CLOAKWP_TEST_IMAGE=cloakwp-local-test CLOAKWP_TEST_INSTALL=1 npm test
+      - name: Check the installed CLI and Node API
         run: |
           archive="$PWD/$(npm pack --silent)"
           cd "$(mktemp -d)"
           npm install --ignore-scripts "$archive"
           node -e 'require("@cloakwp/local").createLocal().then(local => console.log(local.settings.url))'
           node_modules/.bin/cloakwp-local --version
-          node_modules/.bin/spinup-local-wp dc config --quiet
+          node_modules/.bin/cloakwp-local dc config --quiet

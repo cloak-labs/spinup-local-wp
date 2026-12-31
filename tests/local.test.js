@@ -13,13 +13,13 @@ function folder(t) {
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
-function cli(root, args, bin = "cloakwp-local", env = {}) {
+function cli(root, args) {
   return spawnSync(
     process.execPath,
-    [path.join(__dirname, "../bin/" + bin + ".js"), ...args],
+    [path.join(__dirname, "../bin/cloakwp-local.js"), ...args],
     {
       cwd: root,
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env },
+      env: { PATH: process.env.PATH, HOME: process.env.HOME },
       encoding: "utf8",
     },
   );
@@ -107,7 +107,7 @@ test("defaults distinguish projects with the same folder name and detect classic
   assert.equal(names.size, 2);
 });
 
-test("legacy mounts resolve from the installed package and preserve the database", async (t) => {
+test("volume variables resolve from the installed package and preserve the database", async (t) => {
   const root = folder(t);
   const site = path.join(root, "site");
   write(site, "public/index.php");
@@ -117,14 +117,14 @@ test("legacy mounts resolve from the installed package and preserve the database
   const env = {
     APP_NAME: "sample",
     VOLUME_WORDPRESS_PATH: relative,
-    COMPOSE_PROJECT_NAME: "spinup-local-wp",
+    COMPOSE_PROJECT_NAME: "team-network",
     VOLUME_LOCAL_PACKAGES_PATH: relative,
   };
   const { settings: s } = await createLocal({ root, env });
   assert.equal(s.wordpress, site);
   assert.equal(s.packages, site);
   assert.equal(s.ports.database, 3306);
-  assert.equal(s.project, "spinup-local-wp");
+  assert.equal(s.project, "team-network");
   assert.equal(s.database.directory, path.join(site, "data/db"));
   assert.equal(s.database.image, "mariadb:10.7");
   write(site, "data/db/mysql_upgrade_info", "11.4.0");
@@ -300,7 +300,7 @@ test("tool wrappers respect TTY, debugging and UID preferences", async (t) => {
   assert.ok(!debug.includes("-T"));
 });
 
-test("both binaries forward argv verbatim, including help, leading zeros and separators", (t) => {
+test("dc forwards argv verbatim, including help, leading zeros and separators", (t) => {
   const root = folder(t);
   write(
     root,
@@ -326,15 +326,29 @@ test("both binaries forward argv verbatim, including help, leading zeros and sep
     "a b",
     ";exit 1",
   ];
-  for (const bin of ["cloakwp-local", "spinup-local-wp"]) {
-    for (const command of ["dc", "docker-compose", "compose"]) {
-      const result = cli(root, [command, ...tail], bin);
-      assert.equal(result.status, 23, result.stderr);
-      assert.deepEqual(JSON.parse(result.stdout).slice(-tail.length), tail);
-    }
-  }
+  const result = cli(root, ["dc", ...tail]);
+  assert.equal(result.status, 23, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).slice(-tail.length), tail);
   assert.equal(cli(root, ["--bad", "up"]).status, 1);
   assert.equal(cli(root, ["--help"]).status, 0);
+});
+
+test("the package exposes one CLI and only registered command names", async (t) => {
+  assert.deepEqual(Object.keys(require("../package.json").bin), [
+    "cloakwp-local",
+  ]);
+  const root = folder(t);
+  const local = await createLocal({ root, env: {} });
+  for (const name of ["start", "ps", "compose", "docker-compose"]) {
+    assert.ok(!local.commands.includes(name));
+    await assert.rejects(local.plan(name), /Unknown command/);
+  }
+  const custom = await createLocal({
+    root,
+    env: {},
+    config: { commands: { start: ({ defaults }) => defaults.status() } },
+  });
+  assert.deepEqual(await custom.plan("start"), [{ compose: ["ps"] }]);
 });
 
 test("init protects existing files, dry runs skip processes and hooks", (t) => {

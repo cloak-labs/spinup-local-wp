@@ -1,22 +1,31 @@
 # CloakWP Local
 
-A client asks for a five-minute change to a WordPress site you built last year. You know exactly which file to edit. Now, how did you get that site running on your laptop?
+CloakWP Local runs WordPress on your computer so you can build new sites and quickly test changes before you deploy to the cloud.
 
-We built CloakWP Local so you can keep the answer in the project. Pick the PHP version, give the site an address like `https://shop.localhost` and commit the setup alongside your code. The next time you work on that site, run `npx cloakwp-local up`. Anyone else on your team can use the same setup with their own copy of the database.
+It's [fully open source](https://github.com/cloak-labs/cloakwp-local), and your [coding agent](#everyday-commands) can start a site and run the same checks you do from the terminal. Your team can [share defaults across projects](docs/configuration.md#share-defaults-across-sites) and tailor the setup to each site in plain JavaScript.
 
-And if that quick change turns into a plugin update, [take a snapshot of your local database](#before-trying-a-plugin-or-database-change) first. You can roll back your code in Git and restore the database to the same point, even if the plugin changed the way it stores your content.
+## How it compares
 
-You can [start with a site you already have](#start-an-existing-site) or [create a fresh one](#create-a-fresh-site). If your team already has a way of handling local URLs or a script you run every time you start a site, [you can keep using it](#change-a-project-default).
+| Tool                                                                                                            | When it's a good fit                                                                                                                                                                                                                  |
+| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **CloakWP Local**                                                                                               | Your team builds WordPress sites every day. You want to keep the Docker setup in Git, [replace built-in commands](docs/configuration.md#build-or-replace-commands) or [use your own HTTPS proxy](docs/workflows.md#replace-portless). |
+| [Local](https://localwp.com/) or [DevKinsta](https://kinsta.com/devkinsta/)                                     | You prefer a desktop app that connects to your host. Local works with WP Engine and Flywheel. DevKinsta lets you push changes to Kinsta staging.                                                                                      |
+| [WordPress Studio](https://github.com/Automattic/studio)                                                        | You want to run WordPress without Docker and manage sites from a desktop app, the CLI or an agent connected through MCP.                                                                                                              |
+| [WordPress Playground](https://wordpress.org/playground/)                                                       | You want to try a theme or plugin in your browser or share a demo that others can recreate with a [Blueprint](https://developer.wordpress.org/playground/blueprints/).                                                                |
+| [`wp-env`](https://developer.wordpress.org/block-editor/reference-guides/packages/packages-env/)                | You're developing a plugin or theme and want to test it against different WordPress versions using `.wp-env.json`.                                                                                                                    |
+| [DDEV](https://docs.ddev.com/en/stable/users/usage/architecture/) or [Lando](https://docs.lando.dev/landofile/) | You work across several frameworks and want to configure each project's services in YAML.                                                                                                                                             |
+
+[Install](#install-cloakwp-local) · [Start an existing site](#start-an-existing-site) · [Create a fresh site](#create-a-fresh-site) · [Configure your project](#change-a-project-default) · [Debug PHP](#debug-php) · [Troubleshoot](#if-something-goes-wrong)
 
 ## Install CloakWP Local
 
-CloakWP Local runs classic WordPress, Bedrock, CloakWP Bedrock and subdirectory multisite with Docker Compose. Edit files on your computer, run WP-CLI and Composer with the site's PHP version, and check PHP mail in a local inbox.
+CloakWP Local supports classic WordPress, [Bedrock](https://roots.io/bedrock/) and subdirectory multisite. Docker Compose runs WordPress, WP-CLI and Composer with the same PHP version.
 
-**Coming from Spinup Local WP?** [Check the Compose project name and database path first](docs/configuration.md#upgrade-from-spinup-local-wp). The original `@cloakwp/spinup-local-wp` package remains available. Its successor, `@cloakwp/local`, includes both `cloakwp-local` and `spinup-local-wp`.
+Start Docker Desktop or a local Docker Engine (25 or newer) with a current Compose plugin. Check that `docker compose version` and `docker info` both work.
 
-Use Node 24 or newer for the default Portless HTTPS setup, Docker Engine 25 or newer and a recent Compose plugin. On Node 20 or 22, use HTTP or your own proxy provider. The stack uses [health check start intervals](https://docs.docker.com/reference/dockerfile/#healthcheck), profiles and `up --wait`. You can use Docker Desktop or a local Linux engine. The containers supply PHP, Composer and WP-CLI.
+Use Node 24 or newer for the default [Portless HTTPS setup](docs/workflows.md#pick-the-url-first). On Node 20 or 22, add `CLOAKWP_PROXY=off` to an existing project's `.env.local` for HTTP, or use `create demo --no-proxy` for a new site. An explicit `proxy` setting in the project takes precedence.
 
-Install the CLI as a development dependency in your project. When upgrading, remove the old package first because both packages provide the `spinup-local-wp` executable.
+Install the CLI as a development dependency in your project.
 
 ```sh
 npm install --save-dev @cloakwp/local
@@ -25,24 +34,26 @@ npx cloakwp-local --help
 
 With a linked workspace dependency, use `pnpm exec cloakwp-local` after installing workspace dependencies. For a direct checkout, call `node /path/to/cloakwp-local/bin/cloakwp-local.js` from your WordPress project.
 
+If you don't have a WordPress project yet, [create a fresh site](#create-a-fresh-site).
+
 ## Start an existing site
 
-1. Check your development environment. Point WordPress at the Compose hostname `mysql` with your local database name, username and password. Match the site's home URL to the HTTP port or local HTTPS proxy. Existing WordPress settings and content stay under your control.
-2. For a Composer project, run `npx cloakwp-local composer install`. This also works before the site starts.
-3. Run the checks and start the site.
+Run these commands from the project root. For a site in a subfolder, include the path in each command, as in `npx cloakwp-local --root backend config`.
+
+1. Run `npx cloakwp-local config`. Check **Site**, **Web root**, **Core** and **Database**. [Match the paths and credentials](docs/configuration.md#connect-an-existing-site) to your checkout before starting MariaDB. WordPress should connect to `mysql` and use the local site URL.
+2. If the site uses Composer, run `npx cloakwp-local composer install` to install its dependencies, including WordPress core on Bedrock.
+3. Check the setup and start the services.
 
 ```sh
-npx cloakwp-local config
 npx cloakwp-local doctor
 npx cloakwp-local up
-npx cloakwp-local wp core version
 ```
 
-Open the HTTPS address printed by `up`. [Portless](docs/workflows.md#pick-the-url-first) maps it to Nginx on [127.0.0.1:8080](http://127.0.0.1:8080) by default. The first start may ask to trust its local certificate authority. Set `proxy: false` for HTTP only. For PHP 8.3 and 8.4, [Local checks for a prebuilt image](docs/workflows.md#choose-a-php-runtime) and builds locally if the image is unavailable.
+`up` leaves your files and content alone. An empty database still needs [a local import or WordPress installation](docs/configuration.md#load-the-database). Once the database is ready, check the site address with `npx cloakwp-local wp option get home` and open the URL printed by `up`.
 
-[Mailpit](http://127.0.0.1:8025) captures PHP mail. Configure SMTP plugins to use `mailhog:1025` inside the stack. The hostname stays compatible with Spinup. Plugins configured with an external mail API or SMTP server can still send real email.
+Portless forwards HTTPS to Nginx on [127.0.0.1:8080](http://127.0.0.1:8080) by default. The first start may ask you to trust its local certificate authority. For PHP 8.3 and 8.4, [CloakWP Local checks for a prebuilt image](docs/workflows.md#choose-a-php-runtime) and builds locally if the image is unavailable.
 
-An existing checkout needs its own database import or WordPress installation. `up` starts the services without installing WordPress or editing your files. See the [configuration guide](docs/configuration.md) for database settings, paths, custom ports and migration steps.
+[Mailpit](http://127.0.0.1:8025) captures PHP mail on the default ports. Configure SMTP plugins to use `mailhog:1025` inside the stack. Plugins configured with an external mail API or SMTP server can still send real email.
 
 ## Create a fresh site
 
@@ -52,27 +63,42 @@ From a directory where the CLI is installed, choose a folder that doesn't exist 
 npx cloakwp-local create demo
 npx cloakwp-local --root demo status
 npx cloakwp-local --root demo wp option get home
-npx cloakwp-local --root demo down
 ```
 
 `create` checks for free ports, saves the chosen ports and a unique project name, generates database credentials and WordPress salts, starts the stack and downloads core into `public/`. [WP-CLI generates an admin password](https://developer.wordpress.org/cli/commands/core/install/). Save it from the terminal and sign in as `admin` at the printed URL. The example opens at `https://demo.localhost`. Choose another name with `create demo --hostname=shop` or use `create demo --no-proxy --port=8085` for HTTP.
 
-The generated site is a sandbox. Its `.gitignore` excludes WordPress, including changes inside `public/`, and the two files containing credentials. Use your own source-controlled checkout for plugin or theme development. The database lives in a Compose volume. `down` keeps it. **Adding `--volumes` to down deletes the named database volume.**
+The generated site is a sandbox. Its `.gitignore` excludes WordPress, including changes inside `public/`, and the two files containing credentials. Use your own source-controlled checkout for plugin or theme development.
+
+When you're finished, run `npx cloakwp-local --root demo down`. Start it again with `npx cloakwp-local --root demo up`. The database stays in a Docker volume between runs. **Adding `--volumes` to `down` deletes that volume.**
 
 ## Before trying a plugin or database change
 
-Pause writes to the local database. Save a snapshot and test that it imports.
+With the demo running, pause writes to its database. These commands save a snapshot and test the import in a temporary database. For a project you're already in, omit `--root demo`.
 
 ```sh
 npx cloakwp-local --root demo snapshot save clean
 npx cloakwp-local --root demo snapshot verify clean
 ```
 
-To undo database changes, run `npx cloakwp-local --root demo snapshot restore clean --yes`. Local verifies the snapshot, saves a recovery copy of the current tables and checks the restored database. [Review what snapshots cover](docs/workflows.md#save-a-restore-point) before using them on an existing project.
+A snapshot covers the database only. Keep a separate copy of any files you change. To undo database changes, run `npx cloakwp-local --root demo snapshot restore clean --yes`. Local verifies the snapshot, saves a recovery copy of the current tables and checks the restored database. [Review what snapshots cover](docs/workflows.md#save-a-restore-point) before using them on an existing project.
+
+## Move a site between environments
+
+For migrations between local, staging and production, we recommend [wp-teleport](https://github.com/cloak-labs/wp-teleport). It can copy the database and uploads together and update URLs for the destination. [Preview a copy from staging](docs/workflows.md#move-a-site-between-environments) to see what would change on your computer.
 
 ## Everyday commands
 
-Place CloakWP Local options before the command. Tool arguments after it pass through as separate arguments. Use `npx` or `pnpm exec` for project-local installations.
+Run the remaining examples from the site folder (`cd demo` if you created the demo). Place CloakWP Local options before the command. Arguments after it go to the tool you're running.
+
+A coding agent can discover your project commands, check for problems and preview the startup steps with these three commands. Each returns JSON. Use them only in projects you trust. Even a dry run loads the project's JavaScript.
+
+```sh
+npx cloakwp-local --json config
+npx cloakwp-local --json doctor
+npx cloakwp-local --dry-run up
+```
+
+Prefix the commands in this table with `npx` or `pnpm exec`.
 
 | Command                                         | What it does                                                                                       |
 | ----------------------------------------------- | -------------------------------------------------------------------------------------------------- |
@@ -80,21 +106,28 @@ Place CloakWP Local options before the command. Tool arguments after it pass thr
 | `cloakwp-local --json config`                   | Prints resolved settings and commands, excluding the process environment and database credentials. |
 | `cloakwp-local --json doctor`                   | Checks paths, core files, Compose, the daemon and host ports. Errors set a nonzero exit code.      |
 | `cloakwp-local --dry-run up`                    | Shows the command plan without running hooks or subprocesses.                                      |
-| `cloakwp-local up`                              | Starts services in the background and waits for health checks. `start` is an alias.                |
+| `cloakwp-local --config local.ci.mjs config`    | Reads a specific config file instead of discovering one in the project root.                       |
+| `cloakwp-local up`                              | Starts services in the background and waits for health checks.                                     |
 | `cloakwp-local rebuild`                         | Rebuilds images and recreates running services.                                                    |
-| `cloakwp-local status`                          | Lists containers and published ports. `ps` is an alias.                                            |
+| `cloakwp-local status`                          | Lists containers and published ports.                                                              |
 | `cloakwp-local logs -f wordpress`               | Follows the PHP logs.                                                                              |
 | `cloakwp-local wp plugin list --format=json`    | Runs WP-CLI using the resolved core path.                                                          |
 | `cloakwp-local wp-debug option get home`        | Runs one WP-CLI command through Xdebug.                                                            |
 | `cloakwp-local php -v` or `cloakwp-local shell` | Runs PHP or opens a shell in the WordPress container.                                              |
 | `cloakwp-local composer install`                | Runs a disposable Composer container using the same PHP build.                                     |
+| `cloakwp-local proxy up` or `proxy down`        | Registers or releases this site's HTTPS route without restarting the containers.                   |
+| `cloakwp-local snapshot list`                   | Lists [database snapshots](#before-trying-a-plugin-or-database-change) for this project.           |
 | `cloakwp-local reload`                          | Sends USR2 to the enabled PHP pools for a graceful reload.                                         |
 | `cloakwp-local restart`, `stop`, `down`         | Restart, stop or remove containers and networks.                                                   |
-| `cloakwp-local dc up -d --remove-orphans`       | Passes a native command to Compose. `compose` and `docker-compose` are aliases.                    |
+| `cloakwp-local dc up -d --remove-orphans`       | Passes a native command to Compose.                                                                |
 
 ## Change a project default
 
-Run `cloakwp-local init` and edit `cloakwp.local.mjs`. This example sets up `https://studio.localhost`, turns off the mail service, changes the HTTP port, adds a command and checks the installation after startup.
+For changes that only apply on your computer, put settings like `NGINX_HOST_PORT=8085` in a Git-ignored `.env.local`. An explicit value in the project config wins. See the [settings reference](docs/configuration.md#settings) for defaults and environment variables.
+
+For changes everyone should get, edit the config shown by `npx cloakwp-local config`. If it says `defaults`, run `npx cloakwp-local init` to create `cloakwp.local.mjs`. A site made with `create` already has `cloakwp.local.json`. [Keep its generated settings](docs/configuration.md#switch-from-json-to-javascript) if you switch to JavaScript.
+
+This example gives an existing site the address `https://studio.localhost` and checks that WordPress is installed every time you start it. It also adds a shortcut for listing plugins. If the site is running, [release the old route before changing its address](docs/workflows.md#what-happens-on-startup).
 
 ```js
 import { defineConfig } from "@cloakwp/local";
@@ -102,7 +135,7 @@ import { defineConfig } from "@cloakwp/local";
 export default defineConfig({
   proxy: { hostname: "studio" },
   ports: { http: 8085 },
-  features: { mail: false },
+  features: { debug: true, mail: false },
   commands: {
     up: ({ defaults }, args) => [
       ...defaults.up(args),
@@ -113,18 +146,73 @@ export default defineConfig({
 });
 ```
 
-`cloakwp-local plugins --status=active` now uses your project command. You can replace any stack command, add or replace Compose files, or supply the runner that executes each step. You can also [replace Portless with your own HTTPS provider](docs/workflows.md#replace-portless). See [configuration and extension examples](docs/configuration.md) and [the design review](docs/design.md).
+Preview the steps with `npx cloakwp-local --dry-run up`. After startup, try `npx cloakwp-local plugins --status=active`.
+
+See [how to apply changes](docs/configuration.md#apply-your-changes), [add services](docs/configuration.md#extend-the-stack), [replace Portless](docs/workflows.md#replace-portless) or [run commands from Node](docs/configuration.md#use-the-library-without-a-terminal).
 
 ## Debug PHP
 
-Map `/var/www/html` to your WordPress directory in the IDE and listen on port 9003. Use a browser debugger extension or append `?XDEBUG_SESSION_START=editor` to the URL. The session cookie sends subsequent requests, including editor AJAX, to the debug pool. Visit `?XDEBUG_SESSION_STOP=1` to stop.
+Xdebug is [enabled by default](#change-a-project-default). [In our tests](https://github.com/cloak-labs/cloakwp-local/pull/2), ordinary WordPress requests took about 40% less time with Xdebug in a separate PHP pool than with it enabled on every request.
 
-Nginx checks query and cookie names. Body-only triggers stay on the ordinary pool. `XDEBUG_TRIGGER` can start profiling as well as step debugging. Use the session cookie for step debugging alone. You can disable the debug service with `features.debug: false`.
+### Step through a request
+
+Start listening for Xdebug in your editor, set a breakpoint and add `?XDEBUG_SESSION=editor` to the page URL. Only that request will pause. Use `&` instead of `?` if the URL already has a query string.
+
+<details>
+<summary>Set up VS Code for the first time</summary>
+
+Install [PHP Debug](https://github.com/xdebug/vscode-php-debug), open the WordPress project folder and save this as `.vscode/launch.json`. If you already have that file, add the entry to your existing `configurations` array.
+
+```json
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Listen for CloakWP Local",
+      "type": "php",
+      "request": "launch",
+      "port": 9003,
+      "pathMappings": { "/var/www/html": "${workspaceFolder}" }
+    }
+  ]
+}
+```
+
+Select **Listen for CloakWP Local** in **Run and Debug** and press **F5**. If you opened the parent of the demo folder, use `${workspaceFolder}/demo` in the mapping. Other editors use the same port and map `/var/www/html` to the directory set by `wordpress`.
+
+</details>
+
+To catch a bug when you save a post, add `&XDEBUG_SESSION_START=editor` to the end of the post editor URL. Now Xdebug can pause on the background request that saves the post. Visit the home page with `?XDEBUG_SESSION_STOP=1` to [end the session](https://xdebug.org/docs/step_debug).
+
+For WP-CLI, try `npx cloakwp-local wp-debug option get home`. This runs just that command with the debugger.
+
+### Profile a slow page
+
+Open the page with `?XDEBUG_PROFILE=1`. You don't need an editor for this. List the profiles, newest first, and copy the one you want to your computer. Replace the example filename with the one you see.
+
+```sh
+npx cloakwp-local dc exec -T wordpress-debug sh -c 'ls -t /tmp/cachegrind.out.*'
+npx cloakwp-local dc cp wordpress-debug:/tmp/cachegrind.out.51.gz "$HOME/"
+```
+
+Copy the file before running `down`, which removes the container. Decompress it if it ends in `.gz` and open it in [QCacheGrind or KCachegrind](https://xdebug.org/docs/profiler) to see where PHP spent its time.
 
 ## If something goes wrong
 
-- **Wrong site or an empty database.** Check the project, database directory and web root in `config` before importing anything. A different Compose project has its own volume.
-- **A port is busy.** Run `doctor`, change the relevant port and update the site's home URL if needed. A local HTTPS proxy can keep its public URL while forwarding to another port.
+Run these in the site folder. For the demo, either enter `demo` or use `--root demo` before each command.
+
+```sh
+npx cloakwp-local config
+npx cloakwp-local doctor
+npx cloakwp-local status
+npx cloakwp-local logs --tail=50 nginx wordpress mysql
+```
+
+- **Wrong site or empty database.** Check the Compose project, database directory and web root in `config` before importing anything. A different project name can select a new volume. Check [which database the site uses](docs/configuration.md#reuse-an-existing-local-database) before changing any settings.
+- **Database connection error.** Check that `mysql` is healthy and [compare the credentials](docs/configuration.md#connect-an-existing-site). Changing a password in `.env.local` won't change it in an existing database.
+- **Port in use.** `doctor` names the port. Change that service's [host port](docs/configuration.md#share-defaults-across-sites), then run `up`. If you're using HTTP directly, update the WordPress URL too.
+- **HTTPS fails or redirects to another site.** Check the **Site** line in `config` against `wp option get home`. If `doctor` reports a Portless conflict, [choose a free hostname](docs/workflows.md#what-happens-on-startup). Once the conflict is fixed, use `npx cloakwp-local proxy up` to retry registration for a running site.
+- **A breakpoint never fires.** Check that `status` shows `wordpress-debug`. If your project disabled it, set [`features.debug` to `true`](#change-a-project-default) and run `up`. Check the [editor mapping](#step-through-a-request) and put the trigger in the URL, even on a POST request.
 - **Uploads or CLI files have the wrong owner.** Check the owner of the affected host directory. On Linux, use `user` for CLI writes and grant the PHP worker write access only where needed.
 - **A fresh installation stopped halfway.** Enter the new folder and run `doctor` and `up`. Run `wp core download` if core is missing. If `wp core is-installed` reports an uninstalled site, run `wp core install --url=SITE_URL --title=Local --admin_user=admin --admin_email=admin@example.test --skip-email` replacing `SITE_URL` with the URL from `config`. Prefix these commands with `cloakwp-local`.
-- **Changed a Dockerfile or PHP version.** Run `rebuild` without service arguments to refresh all enabled services and the Composer image.
+- **PHP still shows the old version.** Check `npx cloakwp-local php -v` and the image in `config`. [Apply the change](docs/configuration.md#apply-your-changes) according to whether you use a prebuilt image or build your own.

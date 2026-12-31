@@ -4,8 +4,7 @@
   "description": "CloakWP Local runs WordPress, Bedrock and multisite projects with Docker Compose. Includes a CLI and an extensible Node API.",
   "license": "LGPL-3.0-only",
   "bin": {
-    "cloakwp-local": "./bin/cloakwp-local.js",
-    "spinup-local-wp": "./bin/spinup-local-wp.js"
+    "cloakwp-local": "./bin/cloakwp-local.js"
   },
   "repository": {
     "type": "git",
