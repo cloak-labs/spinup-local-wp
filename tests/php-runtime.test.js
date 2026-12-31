@@ -80,7 +80,9 @@ async function stack(t, linux = false, overrides = {}) {
       HOME: process.env.HOME,
       CLOAKWP_TEST_IMAGE: image,
     },
-    runner({ argv, env, cwd }) {
+    runner(call, next) {
+      if (Array.isArray(call.stdio)) return next(call);
+      const { argv, env, cwd } = call;
       output = execFileSync(argv[0], argv.slice(1), {
         cwd,
         env,
@@ -90,11 +92,13 @@ async function stack(t, linux = false, overrides = {}) {
       return 0;
     },
   });
-  return async (...args) => {
+  const compose = async (...args) => {
     if (args[0] === "up") started = true;
     await local.run("dc", args);
     return output;
   };
+  compose.local = local;
+  return compose;
 }
 
 async function checkEditorAssets(host, core) {
@@ -238,6 +242,45 @@ test(
     await check("/site/wp-json/?q=XDEBUG_TRIGGER", normal);
     await check("/?other_XDEBUG_SESSION=1", normal);
     await check("/?XDEBUG_IGNORE=1", normal);
+    const before = await compose(
+      "exec",
+      "-T",
+      "wordpress-debug",
+      "sh",
+      "-c",
+      "ls /tmp/cachegrind* 2>/dev/null || true",
+    );
+    const [short, long] = await Promise.all(
+      [2, 5].map((n) =>
+        compose.local.run("profile", ["/?depth=" + n, "--focus", "allocate"]),
+      ),
+    );
+    for (const [result, calls] of [
+      [short, 3],
+      [long, 6],
+    ]) {
+      assert.equal(result.http.status, 200);
+      assert.equal(result.focus.functions[0].calls, calls);
+      assert.equal(result.focus.functions[0].file, "web/index.php");
+      assert.ok(
+        result.topMemory.some(
+          (row) =>
+            row.name === "php::str_repeat" &&
+            row.positiveSelfBytes >= calls * 4096,
+        ),
+      );
+    }
+    assert.equal(
+      await compose(
+        "exec",
+        "-T",
+        "wordpress-debug",
+        "sh",
+        "-c",
+        "ls /tmp/cachegrind* 2>/dev/null || true",
+      ),
+      before,
+    );
     await check("/?XDEBUG_TRIGGER=1", debug);
     await check("/?id=5&XDEBUG_SESSION_START=editor", debug);
     await check("/?XDEBUG_SESSION_STOP=1", debug);

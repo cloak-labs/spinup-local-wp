@@ -2,6 +2,8 @@ type MaybePromise<T> = T | Promise<T>;
 type Env = Record<string, string | undefined>;
 type CommandName =
   | "proxy"
+  | "profile"
+  | "probe"
   | "snapshot"
   | "up"
   | "rebuild"
@@ -23,6 +25,8 @@ export type Step =
   | ProcessStep
   | { image: string; pull?: false }
   | { proxy: "up" | "down" }
+  | { profile: string[] }
+  | { probe: string[] }
   | { snapshot: string[] };
 export interface ProxyContext {
   settings: Settings;
@@ -190,12 +194,92 @@ export interface Check {
   status: "ok" | "warning" | "error";
   message?: string;
 }
+export interface ProfileFunction {
+  name: string;
+  file: string;
+  line?: number;
+  calls: number;
+  selfMs: number;
+  includingChildrenMs: number;
+  positiveSelfBytes: number;
+}
+export interface ProfileCall {
+  caller: string;
+  file: string;
+  line: number;
+  callee: string;
+  calls: number;
+  includingChildrenMs: number;
+}
+export interface DiagnosticHttp {
+  status: number;
+  bytes: number;
+  totalMs: number;
+}
+export interface DiagnosticOptions {
+  /** In-memory request credentials for an already validated local target. */
+  headers?: Record<string, string>;
+  validate?(
+    response: DiagnosticHttp & { body: Uint8Array },
+  ): MaybePromise<void>;
+  signal?: AbortSignal;
+}
+export interface ProfileResult {
+  schemaVersion: 1;
+  kind: "profile";
+  http: DiagnosticHttp;
+  profileMs: number;
+  peakUsedBytes: number;
+  bytes: number;
+  calls: number;
+  functions: number;
+  topSelf: ProfileFunction[];
+  topMemory: ProfileFunction[];
+  topCalls: ProfileCall[];
+  localSelf: ProfileFunction[];
+  localMemory: ProfileFunction[];
+  localCalls: ProfileCall[];
+  notes: string[];
+  focus?: {
+    matched: number;
+    functions: ProfileFunction[];
+    callers: ProfileCall[];
+    callees: ProfileCall[];
+  };
+}
+export type ProbeValue = string | number | boolean | null;
+export interface ProbeResult {
+  schemaVersion: 1;
+  kind: "probe";
+  http: DiagnosticHttp;
+  hits: number;
+  limitReached: boolean;
+  stack: { file: string; line: number; name: string }[];
+  values?: ProbeValue[];
+  groups?: { value: ProbeValue; count: number }[];
+}
+
 export interface Local {
   settings: Settings;
   commands: string[];
   plan(command: string, args?: string[]): Promise<Step[]>;
   run(command: "snapshot", args: string[]): Promise<SnapshotResult | void>;
-  run(command: string, args?: string[]): Promise<void | SnapshotResult>;
+  run(command: "profile", args: string[]): Promise<ProfileResult | void>;
+  run(command: "probe", args: string[]): Promise<ProbeResult | void>;
+  run(
+    command: string,
+    args?: string[],
+  ): Promise<void | SnapshotResult | ProfileResult | ProbeResult>;
+  diagnose(
+    kind: "profile",
+    args: string[],
+    options?: DiagnosticOptions,
+  ): Promise<ProfileResult>;
+  diagnose(
+    kind: "probe",
+    args: string[],
+    options?: DiagnosticOptions,
+  ): Promise<ProbeResult>;
   doctor(): Promise<Check[]>;
 }
 export interface LocalOptions {

@@ -28,6 +28,9 @@ Run
   down              Remove containers and networks, keeping data by default
 
 Tools
+  profile /PATH     Rank PHP time and memory [--focus NAME] [--filter TEXT] [--limit N]
+  probe /PATH       --break FILE:LINE [--watch VAR | --count-by VAR] [--max-hits N]
+                    Optional --listen IP --port N. Both commands accept --timeout MS.
   wp | wp-debug     Run WP-CLI on the ordinary or Xdebug pool
   php | shell       Run PHP or open a shell in the WordPress container
   composer          Run Composer in a disposable PHP container
@@ -42,7 +45,7 @@ Options before the command
   --root DIR        Use a different project directory
   --config FILE     Load a config relative to the project directory
   --dry-run         Show planned steps without running hooks or processes
-  --json            Machine-readable config, doctor or snapshot output
+  --json            Machine-readable config, doctor, snapshot or diagnostic output
   --help, -h        Show help
   --version, -v     Show the installed version
 
@@ -223,7 +226,7 @@ async function main() {
     });
   const result = await local.run(command, args);
   if (result !== undefined) {
-    if (flags.json) return json(result);
+    if (flags.json || result.kind) return json(result);
     if (Array.isArray(result)) {
       if (!result.length) console.log("No snapshots saved for this project.");
       for (const entry of result)

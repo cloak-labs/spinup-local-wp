@@ -26,6 +26,7 @@
   "homepage": "https://github.com/cloak-labs/cloakwp-local#readme",
   "dependencies": {
     "dotenv": "^16.3.1",
+    "saxes": "^6.0.0",
     "yargs": "^17.7.2"
   },
   "scripts": {
