@@ -1,25 +1,41 @@
 # CloakWP Local
 
-CloakWP Local runs WordPress on your computer so you can build new sites and quickly test changes before you deploy to the cloud.
+CloakWP Local runs WordPress on your computer. It's built for sites you keep working on over time. Stop a site today and come back months later to the same posts, settings, uploads and code.
 
 It's [fully open source](https://github.com/cloak-labs/cloakwp-local), and your [coding agent](#everyday-commands) can start a site and run the same checks you do from the terminal. Your team can [share defaults across projects](docs/configuration.md#share-defaults-across-sites) and tailor the setup to each site in plain JavaScript.
 
-## How it compares
+## How it compares to alternatives
 
-| Tool                                                                                                            | When it's a good fit                                                                                                                                                                                                                  |
-| --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **CloakWP Local**                                                                                               | Your team builds WordPress sites every day. You want to keep the Docker setup in Git, [replace built-in commands](docs/configuration.md#build-or-replace-commands) or [use your own HTTPS proxy](docs/workflows.md#replace-portless). |
-| [Local](https://localwp.com/) or [DevKinsta](https://kinsta.com/devkinsta/)                                     | You prefer a desktop app that connects to your host. Local works with WP Engine and Flywheel. DevKinsta lets you push changes to Kinsta staging.                                                                                      |
-| [WordPress Studio](https://github.com/Automattic/studio)                                                        | You want to run WordPress without Docker and manage sites from a desktop app, the CLI or an agent connected through MCP.                                                                                                              |
-| [WordPress Playground](https://wordpress.org/playground/)                                                       | You want to try a theme or plugin in your browser or share a demo that others can recreate with a [Blueprint](https://developer.wordpress.org/playground/blueprints/).                                                                |
-| [`wp-env`](https://developer.wordpress.org/block-editor/reference-guides/packages/packages-env/)                | You're developing a plugin or theme and want to test it against different WordPress versions using `.wp-env.json`.                                                                                                                    |
-| [DDEV](https://docs.ddev.com/en/stable/users/usage/architecture/) or [Lando](https://docs.lando.dev/landofile/) | You work across several frameworks and want to configure each project's services in YAML.                                                                                                                                             |
+| Tool                                                                                                            | When it's a good fit                                                                                                                                                                                                                                                                                                                                                             |
+| --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **CloakWP Local**                                                                                               | Your team builds WordPress sites every day. You want to keep your Docker/local environment defined in code and versioned with Git (truly agent-native), you want something solid that _just works_ but that is also fully customizable and open-source, and you don't want to be vendor-locked to any particular hosting company when it comes to deploying from local to cloud. |
+| [Local](https://localwp.com/) or [DevKinsta](https://kinsta.com/devkinsta/)                                     | If you happen to host with WPEngine, Flywheel, or Kinsta, and don't plan on ever migrating from them, and you prefer a desktop app with a nice UI that connects directly to your cloud host, then consider using Local or DevKinsta.                                                                                                                                             |
+| [WordPress Studio](https://github.com/Automattic/studio)                                                        | You want to run WordPress without Docker and manage sites from a desktop app, the CLI or an agent connected through MCP.                                                                                                                                                                                                                                                         |
+| [WordPress Playground](https://wordpress.org/playground/)                                                       | You want to try a theme or plugin in your browser or share a demo that others can recreate with a [Blueprint](https://developer.wordpress.org/playground/blueprints/).                                                                                                                                                                                                           |
+| [`wp-env`](https://developer.wordpress.org/block-editor/reference-guides/packages/packages-env/)                | You're developing a plugin or theme and want to test it against different WordPress versions using `.wp-env.json`.                                                                                                                                                                                                                                                               |
+| [DDEV](https://docs.ddev.com/en/stable/users/usage/architecture/) or [Lando](https://docs.lando.dev/landofile/) | You work across several frameworks and want to configure each project's services in YAML.                                                                                                                                                                                                                                                                                        |
+
+## How it works
+
+The Node.js CLI reads your [project settings](docs/configuration.md#settings) and uses [Docker Compose](docker-compose.yml) to run a separate stack for each project. Here's what happens when you open `https://demo.localhost` with the default setup.
+
+1. **Portless** handles HTTPS on your computer and forwards the request to **NGINX**. NGINX serves static files such as images, CSS and JavaScript directly from your project.
+2. For a WordPress page, NGINX passes the request to **PHP-FPM**. WordPress runs your plugins and theme and reads posts and settings from **MariaDB**.
+3. If you [trigger Xdebug](#debug-php), NGINX sends that request to a separate PHP-FPM pool. Ordinary requests use the pool where Xdebug is switched off.
+
+**WP-CLI** and **Composer** use the same PHP build as WordPress. **Mailpit** catches mail sent through PHP so you can inspect it locally. You can also enable **phpMyAdmin** to browse the database.
+
+### What persists when you stop a site
+
+Your WordPress files and uploads live in your project folder. Docker mounts that folder into the containers, so you can edit files with your usual tools. MariaDB stores its data in a named Docker volume by default. You can also [reuse an existing database directory](docs/configuration.md#reuse-an-existing-local-database).
+
+Run `npx cloakwp-local down` to remove the containers and `npx cloakwp-local up` to start the same site again. **The files and database survive a normal `down`.** Adding `--volumes` deletes the database volume.
 
 [Install](#install-cloakwp-local) · [Start an existing site](#start-an-existing-site) · [Create a fresh site](#create-a-fresh-site) · [Configure your project](#change-a-project-default) · [Debug PHP](#debug-php) · [Troubleshoot](#if-something-goes-wrong)
 
 ## Install CloakWP Local
 
-CloakWP Local supports classic WordPress, [Bedrock](https://roots.io/bedrock/) and subdirectory multisite. Docker Compose runs WordPress, WP-CLI and Composer with the same PHP version.
+CloakWP Local supports classic WordPress, [Bedrock](https://roots.io/bedrock/) and subdirectory multisite.
 
 Start Docker Desktop or a local Docker Engine (25 or newer) with a current Compose plugin. Check that `docker compose version` and `docker info` both work.
 
@@ -51,7 +67,7 @@ npx cloakwp-local up
 
 `up` leaves your files and content alone. An empty database still needs [a local import or WordPress installation](docs/configuration.md#load-the-database). Once the database is ready, check the site address with `npx cloakwp-local wp option get home` and open the URL printed by `up`.
 
-Portless forwards HTTPS to Nginx on [127.0.0.1:8080](http://127.0.0.1:8080) by default. The first start may ask you to trust its local certificate authority. For PHP 8.3 and 8.4, [CloakWP Local checks for a prebuilt image](docs/workflows.md#choose-a-php-runtime) and builds locally if the image is unavailable.
+Portless forwards HTTPS to NGINX on [127.0.0.1:8080](http://127.0.0.1:8080) by default. The first start may ask you to trust its local certificate authority. For PHP 8.3 and 8.4, [CloakWP Local checks for a prebuilt image](docs/workflows.md#choose-a-php-runtime) and builds locally if the image is unavailable.
 
 [Mailpit](http://127.0.0.1:8025) captures PHP mail on the default ports. Configure SMTP plugins to use `mailhog:1025` inside the stack. Plugins configured with an external mail API or SMTP server can still send real email.
 
@@ -67,9 +83,9 @@ npx cloakwp-local --root demo wp option get home
 
 `create` checks for free ports, saves the chosen ports and a unique project name, generates database credentials and WordPress salts, starts the stack and downloads core into `public/`. [WP-CLI generates an admin password](https://developer.wordpress.org/cli/commands/core/install/). Save it from the terminal and sign in as `admin` at the printed URL. The example opens at `https://demo.localhost`. Choose another name with `create demo --hostname=shop` or use `create demo --no-proxy --port=8085` for HTTP.
 
-The generated site is a sandbox. Its `.gitignore` excludes WordPress, including changes inside `public/`, and the two files containing credentials. Use your own source-controlled checkout for plugin or theme development.
+The generated `.gitignore` excludes `public/` and the two files containing credentials. If you're building a plugin or theme inside `public/`, make sure you track its source in Git.
 
-When you're finished, run `npx cloakwp-local --root demo down`. Start it again with `npx cloakwp-local --root demo up`. The database stays in a Docker volume between runs. **Adding `--volumes` to `down` deletes that volume.**
+To [stop and resume the site](#what-persists-when-you-stop-a-site) from the parent folder, run `npx cloakwp-local --root demo down` and later `npx cloakwp-local --root demo up`.
 
 ## Before trying a plugin or database change
 
