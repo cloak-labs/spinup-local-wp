@@ -36,7 +36,7 @@ Tools
   snapshot list            Show snapshots for this project
   snapshot verify NAME     Test a restore in a temporary database
   snapshot restore NAME --yes   Verify, back up and replace the database
-  dc                Forward raw arguments to Compose (also docker-compose)
+  dc                Forward raw arguments to Compose
 
 Options before the command
   --root DIR        Use a different project directory
@@ -259,7 +259,7 @@ async function main() {
       );
   }
   if (
-    ["up", "start", "rebuild", "restart"].includes(command) &&
+    ["up", "rebuild", "restart"].includes(command) &&
     local.settings.bundled &&
     !args.length
   )

@@ -19,15 +19,13 @@ It's [fully open source](https://github.com/cloak-labs/cloakwp-local), and your 
 
 ## Install CloakWP Local
 
-CloakWP Local runs classic WordPress, Bedrock, CloakWP Bedrock and subdirectory multisite with Docker Compose. Edit files on your computer, run WP-CLI and Composer with the site's PHP version, and check PHP mail in a local inbox.
+CloakWP Local supports classic WordPress, [Bedrock](https://roots.io/bedrock/) and subdirectory multisite. Docker Compose runs WordPress, WP-CLI and Composer with the same PHP version.
 
-**Coming from Spinup Local WP?** [Check the Compose project name and database path first](docs/configuration.md#upgrade-from-spinup-local-wp). The original `@cloakwp/spinup-local-wp` package remains available. Its successor, `@cloakwp/local`, includes both `cloakwp-local` and `spinup-local-wp`.
-
-Start Docker Desktop or a local Docker Engine (25 or newer) with a current Compose plugin. Check that `docker compose version` and `docker info` both work. The containers supply PHP, Composer and WP-CLI.
+Start Docker Desktop or a local Docker Engine (25 or newer) with a current Compose plugin. Check that `docker compose version` and `docker info` both work.
 
 Use Node 24 or newer for the default [Portless HTTPS setup](docs/workflows.md#pick-the-url-first). On Node 20 or 22, add `CLOAKWP_PROXY=off` to an existing project's `.env.local` for HTTP, or use `create demo --no-proxy` for a new site. An explicit `proxy` setting in the project takes precedence.
 
-Install the CLI as a development dependency in your project. When upgrading, remove the old package first because both packages provide the `spinup-local-wp` executable.
+Install the CLI as a development dependency in your project.
 
 ```sh
 npm install --save-dev @cloakwp/local
@@ -84,6 +82,10 @@ npx cloakwp-local --root demo snapshot verify clean
 
 A snapshot covers the database only. Keep a separate copy of any files you change. To undo database changes, run `npx cloakwp-local --root demo snapshot restore clean --yes`. Local verifies the snapshot, saves a recovery copy of the current tables and checks the restored database. [Review what snapshots cover](docs/workflows.md#save-a-restore-point) before using them on an existing project.
 
+## Move a site between environments
+
+For migrations between local, staging and production, we recommend [wp-teleport](https://github.com/cloak-labs/wp-teleport). It can copy the database and uploads together and update URLs for the destination. [Preview a copy from staging](docs/workflows.md#move-a-site-between-environments) to see what would change on your computer.
+
 ## Everyday commands
 
 Run the remaining examples from the site folder (`cd demo` if you created the demo). Place CloakWP Local options before the command. Arguments after it go to the tool you're running.
@@ -105,9 +107,9 @@ Prefix the commands in this table with `npx` or `pnpm exec`.
 | `cloakwp-local --json doctor`                   | Checks paths, core files, Compose, the daemon and host ports. Errors set a nonzero exit code.      |
 | `cloakwp-local --dry-run up`                    | Shows the command plan without running hooks or subprocesses.                                      |
 | `cloakwp-local --config local.ci.mjs config`    | Reads a specific config file instead of discovering one in the project root.                       |
-| `cloakwp-local up`                              | Starts services in the background and waits for health checks. `start` is an alias.                |
+| `cloakwp-local up`                              | Starts services in the background and waits for health checks.                                     |
 | `cloakwp-local rebuild`                         | Rebuilds images and recreates running services.                                                    |
-| `cloakwp-local status`                          | Lists containers and published ports. `ps` is an alias.                                            |
+| `cloakwp-local status`                          | Lists containers and published ports.                                                              |
 | `cloakwp-local logs -f wordpress`               | Follows the PHP logs.                                                                              |
 | `cloakwp-local wp plugin list --format=json`    | Runs WP-CLI using the resolved core path.                                                          |
 | `cloakwp-local wp-debug option get home`        | Runs one WP-CLI command through Xdebug.                                                            |
@@ -117,7 +119,7 @@ Prefix the commands in this table with `npx` or `pnpm exec`.
 | `cloakwp-local snapshot list`                   | Lists [database snapshots](#before-trying-a-plugin-or-database-change) for this project.           |
 | `cloakwp-local reload`                          | Sends USR2 to the enabled PHP pools for a graceful reload.                                         |
 | `cloakwp-local restart`, `stop`, `down`         | Restart, stop or remove containers and networks.                                                   |
-| `cloakwp-local dc up -d --remove-orphans`       | Passes a native command to Compose. `compose` and `docker-compose` are aliases.                    |
+| `cloakwp-local dc up -d --remove-orphans`       | Passes a native command to Compose.                                                                |
 
 ## Change a project default
 
@@ -206,7 +208,7 @@ npx cloakwp-local status
 npx cloakwp-local logs --tail=50 nginx wordpress mysql
 ```
 
-- **Wrong site or empty database.** Check the Compose project, database directory and web root in `config` before importing anything. A different project name can select a new volume. Keep the original volume and check the [upgrade guide](docs/configuration.md#upgrade-from-spinup-local-wp).
+- **Wrong site or empty database.** Check the Compose project, database directory and web root in `config` before importing anything. A different project name can select a new volume. Check [which database the site uses](docs/configuration.md#reuse-an-existing-local-database) before changing any settings.
 - **Database connection error.** Check that `mysql` is healthy and [compare the credentials](docs/configuration.md#connect-an-existing-site). Changing a password in `.env.local` won't change it in an existing database.
 - **Port in use.** `doctor` names the port. Change that service's [host port](docs/configuration.md#share-defaults-across-sites), then run `up`. If you're using HTTP directly, update the WordPress URL too.
 - **HTTPS fails or redirects to another site.** Check the **Site** line in `config` against `wp option get home`. If `doctor` reports a Portless conflict, [choose a free hostname](docs/workflows.md#what-happens-on-startup). Once the conflict is fixed, use `npx cloakwp-local proxy up` to retry registration for a running site.

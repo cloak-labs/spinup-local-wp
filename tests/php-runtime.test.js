@@ -14,7 +14,7 @@ const { setTimeout: sleep } = require("node:timers/promises");
 
 const { createServer } = require("node:net");
 const { createLocal } = require("..");
-const image = process.env.SPINUP_TEST_IMAGE;
+const image = process.env.CLOAKWP_TEST_IMAGE;
 const docker =
   spawnSync("docker", ["compose", "version"], { stdio: "ignore" }).status === 0;
 
@@ -32,7 +32,7 @@ async function port() {
 async function stack(t, linux = false, overrides = {}) {
   // mkdtemp creates a private directory (0700). Linux bind mounts preserve
   // that mode, so give nginx and PHP a traversable project below it.
-  const parent = mkdtempSync(path.join(tmpdir(), "spinup-"));
+  const parent = mkdtempSync(path.join(tmpdir(), "cloakwp-local-"));
   const root = path.join(parent, "site");
   let started = false;
   t.after(async () => {
@@ -71,7 +71,7 @@ async function stack(t, linux = false, overrides = {}) {
     env: {
       PATH: process.env.PATH,
       HOME: process.env.HOME,
-      SPINUP_TEST_IMAGE: image,
+      CLOAKWP_TEST_IMAGE: image,
     },
     runner({ argv, env, cwd }) {
       output = execFileSync(argv[0], argv.slice(1), {
@@ -147,8 +147,8 @@ test(
   "nginx routes only Xdebug triggers to PHP with JIT disabled",
   {
     skip:
-      !process.env.SPINUP_TEST_IMAGE &&
-      "Set SPINUP_TEST_IMAGE to a local Spinup PHP image",
+      !process.env.CLOAKWP_TEST_IMAGE &&
+      "Set CLOAKWP_TEST_IMAGE to a local CloakWP PHP image",
   },
   async (t) => {
     const compose = await stack(t, process.platform === "linux", {

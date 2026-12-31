@@ -1,4 +1,4 @@
-# HTTPS, PHP images and database snapshots
+# HTTPS, PHP images, snapshots and migrations
 
 ## Pick the URL first
 
@@ -108,3 +108,45 @@ Local uses a socket inside the project's `mysql` service and checks the running 
 Snapshots live under `~/.cloakwp-local/<project-id>/snapshots` by default. `cloakwp-local --json config` reports `settings.stateDirectory`. The identifier derives from the real project path and Compose project name. Use `CLOAKWP_STATE_DIR` for a different private parent outside the document root. Changing the parent, moving the project or renaming the Compose project changes where Local looks for snapshots and proxy ownership.
 
 SQL files contain private, unencrypted data. Use only trusted local snapshots. Keep them out of Git. Local keeps them across `down --volumes` and never prunes them automatically. To remove a snapshot, confirm the project and delete only its named folder. If an interrupted process leaves a `.busy` directory, first check that no operation is running and inspect any temporary MariaDB schemas before removing the empty lock directory.
+
+## Move a site between environments
+
+Use a [snapshot](#save-a-restore-point) to undo changes in the same local database. To refresh your local site with content from staging, use [wp-teleport](https://github.com/cloak-labs/wp-teleport). You'll need SSH access to staging and WP-CLI on the server.
+
+Install the separate `teleport` CLI with Go 1.25 or newer. Make sure Go's binary directory is on your `PATH` and check [wp-teleport's requirements](https://github.com/cloak-labs/wp-teleport#install) for the file transfer tools.
+
+```sh
+go install github.com/cloak-labs/wp-teleport/cmd/teleport@latest
+```
+
+With the local site running, find its WordPress container name.
+
+```sh
+npx cloakwp-local dc ps --format '{{.Name}}' wordpress
+```
+
+Put that name in `teleport.yml` in the project root. Replace `shop-wordpress` below, then set the SSH host and WordPress path for staging. The local path is the directory inside the container where WP-CLI can find WordPress. Sites created with `cloakwp-local create` use `/var/www/html/public`.
+
+```yaml
+environments:
+  local:
+    docker: shop-wordpress
+    path: /var/www/html/public
+  staging:
+    ssh: staging
+    path: ~/public_html
+    protected: true
+```
+
+Check the local address and preview the transfer. The first environment in `diff` is the source.
+
+```sh
+teleport wp local -- option get home
+teleport diff staging local
+```
+
+The preview lists the tables, URL replacements and files that would change. Back up any local work you want to keep, including uploads. When you're ready to replace local content, `teleport pull staging --verify` copies the database and uploads and checks the result. [Teleport's rollback](https://github.com/cloak-labs/wp-teleport#commands) restores database tables only.
+
+### Large media libraries
+
+If your team already stores uploads in Cloudflare R2 or S3-compatible storage, [CloakWP Media Offload](https://github.com/cloak-labs/cloakwp-media-offload#use-multiple-environments) can save you from copying the whole library to each developer's computer. Give each environment its own write prefix. Once you've checked that existing images load locally, preview a database-only transfer with `teleport diff staging local --db`.
