@@ -26,6 +26,7 @@
   "homepage": "https://github.com/cloak-labs/cloakwp-local#readme",
   "dependencies": {
     "dotenv": "^16.3.1",
+    "saxes": "^6.0.0",
     "yargs": "^17.7.2"
   },
   "scripts": {
@@ -34,7 +35,9 @@
     "format:check": "oxfmt --check ."
   },
   "devDependencies": {
-    "oxfmt": "0.71.0"
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "oxfmt": "0.71.0",
+    "zod": "4.6.7"
   },
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
@@ -59,5 +62,17 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "peerDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "peerDependenciesMeta": {
+    "@modelcontextprotocol/sdk": {
+      "optional": true
+    },
+    "zod": {
+      "optional": true
+    }
   }
 }

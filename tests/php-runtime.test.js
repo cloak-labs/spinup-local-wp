@@ -29,7 +29,7 @@ async function port() {
   });
 }
 
-async function stack(t, linux = false, overrides = {}) {
+async function stack(t, linux = false, overrides = {}, debugPort) {
   // mkdtemp creates a private directory (0700). Linux bind mounts preserve
   // that mode, so give nginx and PHP a traversable project below it.
   const parent = mkdtempSync(path.join(tmpdir(), "cloakwp-local-"));
@@ -70,6 +70,27 @@ async function stack(t, linux = false, overrides = {}) {
     },
     ...overrides,
   };
+  if (debugPort) {
+    const file = path.join(parent, "debug-port.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        services: {
+          "wordpress-debug": {
+            environment: {
+              XDEBUG_CLIENT_HOST: "",
+              XDEBUG_CLIENT_PORT: String(debugPort),
+            },
+          },
+        },
+      }),
+    );
+    config.compose.overrides.push(file);
+    writeFileSync(
+      path.join(root, "cloakwp.local.json"),
+      JSON.stringify(config),
+    );
+  }
   let output;
   const local = await createLocal({
     root,
@@ -80,7 +101,9 @@ async function stack(t, linux = false, overrides = {}) {
       HOME: process.env.HOME,
       CLOAKWP_TEST_IMAGE: image,
     },
-    runner({ argv, env, cwd }) {
+    runner(call, next) {
+      if (Array.isArray(call.stdio)) return next(call);
+      const { argv, env, cwd } = call;
       output = execFileSync(argv[0], argv.slice(1), {
         cwd,
         env,
@@ -90,11 +113,13 @@ async function stack(t, linux = false, overrides = {}) {
       return 0;
     },
   });
-  return async (...args) => {
+  const compose = async (...args) => {
     if (args[0] === "up") started = true;
     await local.run("dc", args);
     return output;
   };
+  compose.local = local;
+  return compose;
 }
 
 async function checkEditorAssets(host, core) {
@@ -238,6 +263,45 @@ test(
     await check("/site/wp-json/?q=XDEBUG_TRIGGER", normal);
     await check("/?other_XDEBUG_SESSION=1", normal);
     await check("/?XDEBUG_IGNORE=1", normal);
+    const before = await compose(
+      "exec",
+      "-T",
+      "wordpress-debug",
+      "sh",
+      "-c",
+      "ls /tmp/cachegrind* 2>/dev/null || true",
+    );
+    const [short, long] = await Promise.all(
+      [2, 5].map((n) =>
+        compose.local.run("profile", ["/?depth=" + n, "--focus", "allocate"]),
+      ),
+    );
+    for (const [result, calls] of [
+      [short, 3],
+      [long, 6],
+    ]) {
+      assert.equal(result.http.status, 200);
+      assert.equal(result.focus.functions[0].calls, calls);
+      assert.equal(result.focus.functions[0].file, "web/index.php");
+      assert.ok(
+        result.topMemory.some(
+          (row) =>
+            row.name === "php::str_repeat" &&
+            row.positiveSelfBytes >= calls * 4096,
+        ),
+      );
+    }
+    assert.equal(
+      await compose(
+        "exec",
+        "-T",
+        "wordpress-debug",
+        "sh",
+        "-c",
+        "ls /tmp/cachegrind* 2>/dev/null || true",
+      ),
+      before,
+    );
     await check("/?XDEBUG_TRIGGER=1", debug);
     await check("/?id=5&XDEBUG_SESSION_START=editor", debug);
     await check("/?XDEBUG_SESSION_STOP=1", debug);
@@ -285,5 +349,137 @@ test(
     assert.equal(response.status, 200);
     assert.deepEqual((await response.json()).modes, []);
     await checkEditorAssets(host, "");
+  },
+);
+
+test(
+  "stdio MCP pauses real PHP, restricts reads and releases the disposable debugger",
+  {
+    skip:
+      !image || !process.env.CLOAKWP_TEST_DBGP
+        ? "Set CLOAKWP_TEST_IMAGE and CLOAKWP_TEST_DBGP=1 or the path to a pinned archive"
+        : false,
+    timeout: 120000,
+  },
+  async (t) => {
+    const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
+    const {
+      StdioClientTransport,
+    } = require("@modelcontextprotocol/sdk/client/stdio.js");
+    const linux = process.platform === "linux",
+      debugPort = await port();
+    const compose = await stack(t, linux, {}, debugPort);
+    await compose(
+      "up",
+      "-d",
+      "--wait",
+      "--no-build",
+      "--no-deps",
+      "wordpress",
+      "wordpress-debug",
+      "nginx",
+    );
+    const settings = compose.local.settings;
+    const { root, ports } = settings;
+    // A second checkout can use the same project name. Reject its routes
+    // and mounts before a debugger is launched or a GET could be sent.
+    const { runtime } = require("../lib/xdebug/mcp/runtime");
+    const signal = new AbortController().signal;
+    await assert.rejects(
+      runtime({ ...settings, ports: { http: 0 } }, {}, signal),
+      /HTTP port/,
+    );
+    await assert.rejects(
+      runtime({ ...settings, wordpress: path.dirname(root) }, {}, signal),
+      /mounted/,
+    );
+    const listen = linux
+      ? await compose(
+          "exec",
+          "-T",
+          "wordpress-debug",
+          "php",
+          "-n",
+          "-r",
+          'echo gethostbyname("host.docker.internal");',
+        )
+      : "127.0.0.1";
+    const archive = process.env.CLOAKWP_TEST_DBGP;
+    async function connect(timeout) {
+      const client = new Client({ name: "fixture", version: "1" });
+      t.after(() => client.close());
+      await client.connect(
+        new StdioClientTransport({
+          command: process.execPath,
+          args: [
+            path.resolve(__dirname, "../bin/cloakwp-local.js"),
+            "--root",
+            root,
+            "xdebug-mcp",
+            "--listen",
+            listen,
+            "--port",
+            String(debugPort),
+            "--timeout",
+            String(timeout),
+            ...(archive === "1" ? [] : ["--archive", path.resolve(archive)]),
+          ],
+          env: { CLOAKWP_STATE_DIR: path.dirname(root) },
+        }),
+      );
+      const tool = async (name, args = {}, error) => {
+        const result = await client.callTool({
+          name: "debug_" + name,
+          arguments: args,
+        });
+        if (error) assert.match(result.content[0].text, error);
+        else assert.ok(!result.isError, result.content[0].text);
+        return result.structuredContent;
+      };
+      return { client, tool };
+    }
+    const start = { path: "/?depth=2", at: "public/index.php:4" };
+    const { client, tool } = await connect(30000);
+    const paused = await tool("request", start);
+    assert.equal(paused.status, "paused");
+    assert.equal(paused.line, 4);
+    assert.equal((await tool("stack")).frames[0].file, "public/index.php");
+    assert.deepEqual(await tool("variable", { name: "$depth" }), {
+      type: "int",
+      value: "2",
+    });
+    await tool("variable", { name: "$_ENV" }, /sensitive/);
+    await tool("request", start, /Detach/);
+    // Ordinary requests keep using normal PHP while the debug worker waits.
+    const ordinary = await fetch("http://127.0.0.1:" + ports.http + "/");
+    assert.deepEqual((await ordinary.json()).modes, []);
+    await tool("remove_breakpoint", { id: paused.breakpoint.id });
+    assert.equal((await tool("continue", { command: "step_over" })).line, 5);
+    await tool("variable", { name: "$chunk" }, /160 bytes/);
+    const bp = await tool("add_breakpoint", { at: start.at });
+    await tool("continue", { command: "step_into" });
+    assert.equal((await tool("variable", { name: "$depth" })).value, "1");
+    await tool("remove_breakpoint", { id: bp.id });
+    await tool("continue", { command: "step_out" });
+    const done = await tool("detach");
+    assert.equal(done.http.status, 200);
+    assert.deepEqual(Object.keys(done.http).sort(), [
+      "bytes",
+      "status",
+      "totalMs",
+    ]);
+    const miss = await tool("request", {
+      ...start,
+      at: "public/wp/wp-admin/index.php:4",
+    });
+    assert.equal(miss.status, "complete");
+    assert.equal(miss.http.status, 200);
+    await tool("request", start);
+    await client.close();
+    const short = await connect(1800);
+    assert.equal((await short.tool("request", start)).status, "paused");
+    await sleep(2100);
+    await short.tool("stack", {}, /No paused/);
+    await short.client.close();
   },
 );

@@ -188,14 +188,51 @@ For WP-CLI, try `npx cloakwp-local wp-debug option get home`. This runs just tha
 
 ### Profile a slow page
 
-Open the page with `?XDEBUG_PROFILE=1`. You don't need an editor for this. List the profiles, newest first, and copy the one you want to your computer. Replace the example filename with the one you see.
+Run a single GET against a running project with debugging enabled. If you upgraded Local with the containers running, run `npx cloakwp-local reload` once so the debug pool picks up the unique profile filenames.
 
 ```sh
-npx cloakwp-local dc exec -T wordpress-debug sh -c 'ls -t /tmp/cachegrind.out.*'
-npx cloakwp-local dc cp wordpress-debug:/tmp/cachegrind.out.51.gz "$HOME/"
+npx cloakwp-local --json profile /wp-json/wp/v2/pages/42
+npx cloakwp-local --json profile /wp-json/wp/v2/pages/42 --focus apply_filters --limit 12
 ```
 
-Copy the file before running `down`, which removes the container. Decompress it if it ends in `.gz` and open it in [QCacheGrind or KCachegrind](https://xdebug.org/docs/profiler) to see where PHP spent its time.
+Use a site path, including a multisite prefix or query string as needed. Local sends the configured host over loopback and triggers only the profiler. It rejects redirects and discards the response body. The CLI uses anonymous requests. Use a trusted development database and a read-only route.
+
+Read `topSelf` to find where PHP spent time inside functions. `topCalls` shows the caller's file and line, including time spent in the callee's children. Inclusive times overlap and recursion can push the sum above the request total. `localSelf`, `localCalls` and `localMemory` narrow the rankings to mounted packages, themes, mu-plugins and classic WordPress plugins outside vendor directories. Paths are relative to the Local project. Use `--filter TEXT` to match a file or function, `--focus TEXT` for callers and callees, and `--limit N` to set each list's size (default 8, maximum 50).
+
+`peakUsedBytes` is peak PHP memory in use. `positiveSelfBytes` adds positive per-call changes, ignoring releases. It can exceed the peak. A high value alone doesn't prove a leak. Profile times include Xdebug overhead. Verify any speedup on the ordinary PHP pool.
+
+Local reads [the filename Xdebug returns](https://xdebug.org/docs/profiler), checks that the capture is complete, and removes that file after reading it. It accepts Xdebug 3 time and memory profiles up to 512 MiB expanded, plain or gzip. If the request ends before the filename arrives, Local cannot identify a file to remove. For a manual capture in a viewer, visit the URL with `?XDEBUG_PROFILE=1` and copy the path from the `X-Xdebug-Profile-Filename` response header before running `down`.
+
+### Inspect one breakpoint
+
+Choose an executable line inside a mounted file. Replace the file, line and variable below with values from your checkout.
+
+```sh
+npx cloakwp-local --json probe /wp-json/wp/v2/pages/42 \
+  --break public/app/themes/example/functions.php:42 --watch '$postId'
+npx cloakwp-local --json probe /wp-json/wp/v2/pages/42 \
+  --break public/app/themes/example/functions.php:42 --count-by '$block["name"]' --max-hits 64
+```
+
+Local listens before issuing the GET and matches one random session key. It returns the first stack (up to eight frames) and the hit count. `--watch` reads one named scalar per hit and `--count-by` groups equal values. Choose one. A missed breakpoint returns zero hits. When `limitReached` is true the count is a lower bound. The default is one hit, or 32 for grouping. The maximum is 256.
+
+The probe reads simple variables, properties and array keys through DBGp. It never evaluates PHP or writes variables. It rejects common secret names, superglobals, whole objects, arrays and values over 160 bytes. A scalar can still contain private data. Choose non-sensitive values and keep output out of logs.
+
+The listener defaults to `127.0.0.1:9003`. If the port is busy, stop your IDE listener before trying again. On Linux, Docker may need a reachable bridge address. Only use `--listen` on an isolated private interface. `--port` selects the listener and must match the debug pool's client port. Neither setting reconfigures PHP. DBGp has no authentication. Keep the listener away from untrusted networks.
+
+Both commands return JSON with `schemaVersion: 1`, cap the HTTP response at 32 MiB and accept `--timeout MS` (default 30000, maximum 120000). The Node API supports `local.run("profile", ["/"])` with the usual command hooks. An adapter can call `local.diagnose("profile", ["/"], { headers, validate, signal })` directly to pass credentials in memory and validate the HTTP body. The same API accepts `"probe"`.
+
+### Step through one request with an agent
+
+Use the optional MCP server when the next breakpoint depends on what the agent sees while PHP is paused. For a known line or a count, use `probe`.
+
+```sh
+npm install --save-dev @modelcontextprotocol/sdk@^1.32.2 zod@^4.6.7
+npx cloakwp-local xdebug-mcp --print-config
+npx cloakwp-local xdebug-mcp --print-config=codex
+```
+
+The commands print a JSON entry or a Codex TOML section for your current checkout. Choose one and add it to your trusted project's MCP settings. Nothing registers automatically. See [interactive debugging](docs/xdebug-mcp.md) for the tools, a walkthrough and the limits on what the agent can read.
 
 ## If something goes wrong
 
