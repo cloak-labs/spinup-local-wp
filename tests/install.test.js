@@ -132,6 +132,27 @@ test(
     await query("CREATE VIEW unsupported AS SELECT n FROM extra_table");
     await assert.rejects(snap("save", "unsupported"), /views/);
     await query("DROP VIEW unsupported");
+
+    // Two moves per table produce a single RENAME over 128 KiB, too large
+    // to pass as one argument to a Linux process in the database container.
+    const network = Array.from(
+      { length: 512 },
+      (_, i) => "site_" + i + "_" + "x".repeat(48),
+    );
+    await query(
+      network
+        .map(
+          (name) =>
+            "CREATE TABLE " + name + " (id INT PRIMARY KEY) ENGINE=InnoDB;",
+        )
+        .join("\n"),
+    );
+    await snap("save", "network");
+    await query("DROP TABLE " + network[0] + ", " + network.at(-1));
+    await snap("restore", "network", "--yes");
+    await query(
+      "SELECT * FROM " + network[0] + " JOIN " + network.at(-1) + " USING (id)",
+    );
     await local.run("down", ["--timeout", "2"]);
     await local.run("up", ["--no-build"]);
     await local.run("wp", ["core", "is-installed"]);
